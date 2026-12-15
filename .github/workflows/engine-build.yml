@@ -1,0 +1,37 @@
+name: KiriKit Device Build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - name: Fetch pinned engine
+        run: |
+          git clone https://github.com/OWCramer/KiriKit.git engine
+          git -C engine checkout c1393f79f669cbe801c71af08ff6e8ed8ab5e72d
+      - uses: actions/download-artifact@v4
+        with:
+          name: ShioriFFmpeg-ios
+          run-id: 49489254910
+          github-token: ${{ github.token }}
+          path: shiori/Vendor/ShioriFFmpeg.xcframework
+      - name: Check FFmpeg
+        run: test -s shiori/Vendor/ShioriFFmpeg.xcframework/ios-arm64/libffmpeg.a
+      - name: Fetch dependencies
+        working-directory: engine
+        run: bash Scripts/krkr2/fetch.sh
+      - name: Compile device framework
+        working-directory: engine
+        run: |
+          bash Scripts/krkr2/build-framework.sh device
+          test -s build/shiorikrkr/frameworks/device/ShioriKrkr.framework/ShioriKrkr
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KiriKit-device-test
+          path: engine/build/shiorikrkr/frameworks/device/ShioriKrkr.framework
+          retention-days: 7
+          if-no-files-found: error
