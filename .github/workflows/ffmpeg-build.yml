@@ -1,0 +1,32 @@
+name: iOS FFmpeg Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Fetch build scripts
+        run: |
+          git clone https://github.com/OWCramer/shiori.git shiori
+          git -C shiori checkout d337d85d874b2dd7ad420707001b76da06843757
+
+      - name: Compile FFmpeg
+        working-directory: shiori
+        run: |
+          sh Scripts/ffmpeg/fetch-ffmpeg.sh
+          sh Scripts/ffmpeg/build-ios-ffmpeg.sh
+          test -s Vendor/ShioriFFmpeg.xcframework/ios-arm64/libffmpeg.a
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShioriFFmpeg-ios
+          path: shiori/Vendor/ShioriFFmpeg.xcframework
+          if-no-files-found: error
+          retention-days: 7
