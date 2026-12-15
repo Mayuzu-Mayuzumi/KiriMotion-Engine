@@ -1,0 +1,60 @@
+name: KiriKit E-mote Device Build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - name: Fetch pinned upstream packages
+        run: |
+          set -euo pipefail
+          git clone https://github.com/OWCramer/KiriKit.git KiriKit
+          git -C KiriKit checkout c1393f79f669cbe801c71af08ff6e8ed8ab5e72d
+          git clone https://github.com/OWCramer/CatSystemKit.git CatSystemKit
+          git -C CatSystemKit checkout 371e6084da0013edce298c5fe22b719e918b0a0d
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("KiriKit/Package.swift")
+          s = p.read_text()
+          old = '.package(url: "https://github.com/OWCramer/CatSystemKit.git", from: "0.1.0")'
+          assert old in s
+          p.write_text(s.replace(old, '.package(path: "../CatSystemKit")'))
+          PY
+      - name: Build upstream dynamic host for iOS
+        working-directory: KiriKit
+        run: |
+          set -euo pipefail
+          xcodebuild -list
+          xcodebuild -scheme KiriKitEmoteHarness -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$PWD/DerivedData" CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
+      - name: Package and validate host framework
+        run: |
+          set -euo pipefail
+          BIN="$(find KiriKit/DerivedData/Build/Products/Release-iphoneos -type f \( -name libKiriKitEmoteHarness.dylib -o -name KiriKitEmoteHarness \) -print -quit)"
+          test -n "$BIN"
+          F="$PWD/output/KiriMotionEmote.framework"
+          mkdir -p "$F"
+          cp "$BIN" "$F/KiriMotionEmote"
+          install_name_tool -id '@rpath/KiriMotionEmote.framework/KiriMotionEmote' "$F/KiriMotionEmote"
+          lipo -verify_arch arm64 "$F/KiriMotionEmote"
+          xcrun vtool -show-build "$F/KiriMotionEmote"
+          nm -gU "$F/KiriMotionEmote" | grep '_shiorikrkr_emote_harness_table$'
+          otool -L "$F/KiriMotionEmote"
+          python3 - "$F" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          with (p/"Info.plist").open("wb") as f:
+              plistlib.dump(dict(CFBundleExecutable="KiriMotionEmote", CFBundleIdentifier="com.kirimotion.emote", CFBundleName="KiriMotionEmote", CFBundlePackageType="FMWK", CFBundleVersion="1", CFBundleShortVersionString="1.0", MinimumOSVersion="18.0", CFBundleSupportedPlatforms=["iPhoneOS"]), f)
+          PY
+          cp KiriKit/LICENSE output/KiriKit-LICENSE.txt
+          cp CatSystemKit/LICENSE output/CatSystemKit-LICENSE.txt
+          find KiriKit/DerivedData/Build/Products/Release-iphoneos -name '*.bundle' -print
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KiriMotionEmote-device
+          path: output/
+          retention-days: 7
+          if-no-files-found: error
