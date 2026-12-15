@@ -23,6 +23,39 @@ jobs:
           assert old in s
           p.write_text(s.replace(old, '.package(path: "../CatSystemKit")'))
           PY
+      - name: Apply Swift compiler compatibility fixes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("CatSystemKit/Sources/CatSystemKit")
+          p = root / "EmoteRenderer.swift"
+          s = p.read_text()
+          old = 'static let identityPatch: [Double] = (0..<16).flatMap { i in [Double(i % 4) / 3, Double(i / 4) / 3] }'
+          new = """static let identityPatch: [Double] = {
+                  var values: [Double] = []
+                  for i in 0..<16 {
+                      let x: Double = Double(i % 4) / 3.0
+                      let y: Double = Double(i / 4) / 3.0
+                      values.append(x)
+                      values.append(y)
+                  }
+                  return values
+              }()"""
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, new))
+          p = root / "EmoteStage.swift"
+          s = p.read_text()
+          old = 'Float(bitPattern: UInt32(bytes[o]) | UInt32(bytes[o + 1]) << 8 | UInt32(bytes[o + 2]) << 16 | UInt32(bytes[o + 3]) << 24)'
+          new = """let b0: UInt32 = UInt32(bytes[o])
+                      let b1: UInt32 = UInt32(bytes[o + 1]) << 8
+                      let b2: UInt32 = UInt32(bytes[o + 2]) << 16
+                      let b3: UInt32 = UInt32(bytes[o + 3]) << 24
+                      let bits: UInt32 = b0 | b1 | b2 | b3
+                      return Float(bitPattern: bits)"""
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, new))
+          PY
+          git -C CatSystemKit diff
       - name: Build upstream dynamic host for iOS
         working-directory: KiriKit
         run: |
