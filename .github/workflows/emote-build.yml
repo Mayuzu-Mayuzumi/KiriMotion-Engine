@@ -71,7 +71,7 @@ jobs:
           mkdir -p "$F"
           cp "$BIN" "$F/KiriMotionEmote"
           install_name_tool -id '@rpath/KiriMotionEmote.framework/KiriMotionEmote' "$F/KiriMotionEmote"
-          lipo -verify_arch arm64 "$F/KiriMotionEmote"
+          lipo "$F/KiriMotionEmote" -verify_arch arm64
           xcrun vtool -show-build "$F/KiriMotionEmote"
           nm -gU "$F/KiriMotionEmote" | grep '_shiorikrkr_emote_harness_table$'
           otool -L "$F/KiriMotionEmote"
