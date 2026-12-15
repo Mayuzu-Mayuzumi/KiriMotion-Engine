@@ -9,6 +9,15 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
+      - name: Install current Bison
+        run: |
+          brew install bison
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+      - name: Verify Bison
+        run: |
+          command -v bison
+          bison --version
+          python3 -c 'import subprocess; v=subprocess.check_output(["bison","--version"],text=True).splitlines()[0].split()[-1]; assert tuple(map(int,v.split("."))) >= (3,8,2), v'
       - name: Fetch pinned engine
         run: |
           git clone https://github.com/OWCramer/KiriKit.git engine
