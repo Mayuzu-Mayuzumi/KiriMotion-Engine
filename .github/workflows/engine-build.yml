@@ -1,12 +1,21 @@
 name: KiriKit Device Build
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Standard free public macOS runner'
+        type: choice
+        required: true
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-26-intel
 permissions:
   contents: read
   actions: read
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
