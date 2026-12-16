@@ -9,6 +9,10 @@ from pathlib import Path
 
 REPLACEMENTS = [
   [
+    "#include <cstdint>",
+    "#include <cstdint>\n#include <iconv.h>"
+  ],
+  [
     "    // --- 检查 BOM ---\n    if(size >= 2",
     "    bomSize = 0;\n    if(size >= 4 && raw[0] == 0xFF && raw[1] == 0xFE && raw[2] == 0 && raw[3] == 0) {\n        bomSize = 4;\n        encoding = \"UTF-32LE\";\n    } else if(size >= 2"
   ],
@@ -32,14 +36,13 @@ REPLACEMENTS = [
     "        size_t n = size ? size : remain;",
     "        size_t n = size && size < remain ? size : remain;"
   ],
-
   [
     "        if(encoding == \"SHIFT_JIS\") {\n            encoding = \"cp932\";\n        } else if(encoding == \"WINDOWS-1252\") {\n            encoding = \"ASCII\";\n        }",
     "        if(encoding == \"SHIFT_JIS\") {\n            encoding = \"cp932\";\n        }"
   ],
   [
     "        if(encoding.empty())\n            encoding = G_DefaultReadEncoding; // 默认回退",
-    "        if(bomSize == 0 && (encoding.empty() || encoding == \"WINDOWS-1252\" || encoding == \"SHIFT_JIS\" || encoding == \"cp932\" || encoding == \"UTF-8\")) {\n            const char *begin = reinterpret_cast<const char *>(raw.data());\n            const char *end = begin + raw.size();\n            // Strict UTF-8 first; use CP932 only for ambiguous Japanese text.\n            try {\n                _buffer = boost::locale::conv::utf_to_utf<char16_t>(begin, end, boost::locale::conv::stop);\n                return;\n            } catch(const boost::locale::conv::conversion_error &) {\n                // Keep the detected code page unless detection was inconclusive.\n            }\n            if(encoding.empty() || encoding == \"WINDOWS-1252\" || encoding == \"UTF-8\") {\n                try {\n                    auto wide = boost::locale::conv::to_utf<wchar_t>(begin, end, \"cp932\", boost::locale::conv::stop);\n                    _buffer = boost::locale::conv::utf_to_utf<char16_t>(wide, boost::locale::conv::stop);\n                    return;\n                } catch(const boost::locale::conv::conversion_error &) {\n                    // Fall through to the original detector/default behavior.\n                }\n            }\n        }\n        if(encoding.empty())\n            encoding = G_DefaultReadEncoding;"
+    "        if(bomSize == 0 && (encoding.empty() || encoding == \"WINDOWS-1252\" || encoding == \"SHIFT_JIS\" || encoding == \"cp932\" || encoding == \"UTF-8\")) {\n            auto strict = [&](const char *charset) {\n                iconv_t cd = iconv_open(\"UTF-16LE\", charset);\n                if(cd == reinterpret_cast<iconv_t>(-1)) return false;\n                std::vector<char> out(raw.size() * 2 + 4);\n                char *in = reinterpret_cast<char *>(raw.data());\n                char *dest = out.data();\n                size_t left = raw.size(), space = out.size();\n                const auto rc = iconv(cd, &in, &left, &dest, &space);\n                iconv_close(cd);\n                if(rc == static_cast<size_t>(-1) || left != 0) return false;\n                const size_t bytes = out.size() - space;\n                if(bytes % 2) return false;\n                _buffer.resize(bytes / 2);\n                for(size_t i = 0; i < bytes; i += 2)\n                    _buffer[i / 2] = static_cast<char16_t>(static_cast<unsigned char>(out[i]) | (static_cast<unsigned char>(out[i + 1]) << 8));\n                return true;\n            };\n            if(strict(\"UTF-8\")) return;\n            if(strict(\"CP932\")) return;\n            TVPThrowExceptionMessage(TJSNarrowToWideConversionError);\n        }\n        if(encoding.empty())\n            encoding = G_DefaultReadEncoding;"
   ],
   [
     "                reinterpret_cast<const char *>(raw.data() + size));\n            return;",
