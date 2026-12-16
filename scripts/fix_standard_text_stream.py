@@ -31,6 +31,23 @@ REPLACEMENTS = [
   [
     "        size_t n = size ? size : remain;",
     "        size_t n = size && size < remain ? size : remain;"
+  ],
+
+  [
+    "        if(encoding == \"SHIFT_JIS\") {\n            encoding = \"cp932\";\n        } else if(encoding == \"WINDOWS-1252\") {\n            encoding = \"ASCII\";\n        }",
+    "        if(encoding == \"SHIFT_JIS\") {\n            encoding = \"cp932\";\n        }"
+  ],
+  [
+    "        if(encoding.empty())\n            encoding = G_DefaultReadEncoding; // 默认回退",
+    "        if(bomSize == 0 && (encoding.empty() || encoding == \"WINDOWS-1252\" || encoding == \"SHIFT_JIS\" || encoding == \"cp932\" || encoding == \"UTF-8\")) {\n            const char *begin = reinterpret_cast<const char *>(raw.data());\n            const char *end = begin + raw.size();\n            // Strict UTF-8 first; use CP932 only for ambiguous Japanese text.\n            try {\n                _buffer = boost::locale::conv::utf_to_utf<char16_t>(begin, end, boost::locale::conv::stop);\n                return;\n            } catch(const boost::locale::conv::conversion_error &) {\n                // Keep the detected code page unless detection was inconclusive.\n            }\n            if(encoding.empty() || encoding == \"WINDOWS-1252\" || encoding == \"UTF-8\") {\n                try {\n                    auto wide = boost::locale::conv::to_utf<wchar_t>(begin, end, \"cp932\", boost::locale::conv::stop);\n                    _buffer = boost::locale::conv::utf_to_utf<char16_t>(wide, boost::locale::conv::stop);\n                    return;\n                } catch(const boost::locale::conv::conversion_error &) {\n                    // Fall through to the original detector/default behavior.\n                }\n            }\n        }\n        if(encoding.empty())\n            encoding = G_DefaultReadEncoding;"
+  ],
+  [
+    "                reinterpret_cast<const char *>(raw.data() + size));\n            return;",
+    "                reinterpret_cast<const char *>(raw.data() + size), boost::locale::conv::stop);\n            return;"
+  ],
+  [
+    "                encoding);\n            _buffer = boost::locale::conv::utf_to_utf<char16_t>(wide);",
+    "                encoding, boost::locale::conv::stop);\n            _buffer = boost::locale::conv::utf_to_utf<char16_t>(wide, boost::locale::conv::stop);"
   ]
 ]
 
@@ -51,4 +68,4 @@ if __name__ == '__main__':
     result = transform(source)
     if not args.check:
         path.write_text(result, encoding='utf-8')
-    print('TextStream: six source checks passed; ' + ('no changes written' if args.check else 'updated'))
+    print('TextStream: source checks passed; ' + ('no changes written' if args.check else 'updated'))
