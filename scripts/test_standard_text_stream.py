@@ -28,6 +28,19 @@ class TransformTests(unittest.TestCase):
         self.assertIn("cp > 0x10ffff", result)
         self.assertIn("size && size < remain ? size : remain", result)
 
+    def test_strict_encoding_fallback(self):
+        result = fix.transform(self.original)
+        self.assertNotIn('encoding = "ASCII";', result[result.index('if(encoding == "SHIFT_JIS")'):result.index('return encoding;')])
+        start = result.index("if(bomSize == 0 &&")
+        end = result.index("if(encoding.empty())", start)
+        section = result[start:end]
+        utf8 = section.index("utf_to_utf<char16_t>(begin, end, boost::locale::conv::stop)")
+        cp932 = section.index('to_utf<wchar_t>(begin, end, "cp932", boost::locale::conv::stop)')
+        self.assertLess(utf8, cp932)
+        self.assertIn('encoding == "WINDOWS-1252"', section)
+        self.assertIn("catch(const boost::locale::conv::conversion_error &)", section)
+        self.assertIn("encoding, boost::locale::conv::stop", result)
+
     def test_drift_rejected(self):
         for old, _ in fix.REPLACEMENTS:
             with self.subTest(anchor=old[:50]):
