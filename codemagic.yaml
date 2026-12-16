@@ -1,0 +1,56 @@
+workflows:
+  engine-device:
+    name: KiriMotion iOS ARM64 engine
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+    scripts:
+      - name: Verify host tools
+        script: |
+          set -euo pipefail
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          brew install bison
+          export PATH="$(brew --prefix bison)/bin:$PATH"
+          bison --version
+          cmake --version
+          ninja --version
+      - name: Fetch pinned engine and existing FFmpeg
+        script: |
+          set -euo pipefail
+          git clone https://github.com/OWCramer/KiriKit.git engine
+          git -C engine checkout c1393f79f669cbe801c71af08ff6e8ed8ab5e72d
+          mkdir -p shiori/Vendor/ShioriFFmpeg.xcframework
+          curl --fail --location --retry 2 -o ffmpeg.zip https://nightly.link/Mayuzu-Mayuzumi/KiriMotion-Engine/actions/artifacts/16854599248.zip
+          unzip -q ffmpeg.zip -d shiori/Vendor/ShioriFFmpeg.xcframework
+          LIB=shiori/Vendor/ShioriFFmpeg.xcframework/ios-arm64/libffmpeg.a
+          test -s "$LIB"
+          lipo "$LIB" -verify_arch arm64
+      - name: Build dependencies and apply standard changes
+        script: |
+          set -euo pipefail
+          export PATH="$(brew --prefix bison)/bin:$PATH"
+          cd engine
+          bash Scripts/krkr2/fetch.sh arm64-ios
+          cd ..
+          ROOT=engine/Vendor/krkr2
+          test "$(git -C "$ROOT" rev-parse HEAD)" = 3ac366c439a142f1712ed3059cb80184cb102dbf
+          python3 scripts/fix_standard_text_stream.py "$ROOT"
+          python3 scripts/add_script_diagnostics.py "$ROOT"
+          git -C "$ROOT" diff --check
+      - name: Compile and package device framework
+        script: |
+          set -euo pipefail
+          export PATH="$(brew --prefix bison)/bin:$PATH"
+          cd engine
+          bash Scripts/krkr2/build-framework.sh device
+          cd build/shiorikrkr/frameworks/device
+          lipo ShioriKrkr.framework/ShioriKrkr -verify_arch arm64
+          xcrun vtool -show-build ShioriKrkr.framework/ShioriKrkr
+          otool -L ShioriKrkr.framework/ShioriKrkr
+          shasum -a 256 ShioriKrkr.framework/ShioriKrkr
+          ditto -c -k --keepParent ShioriKrkr.framework "$CM_BUILD_DIR/KiriKit-device-test.zip"
+    artifacts:
+      - KiriKit-device-test.zip
