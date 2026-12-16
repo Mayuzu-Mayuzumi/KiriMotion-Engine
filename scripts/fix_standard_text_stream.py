@@ -52,6 +52,16 @@ REPLACEMENTS = [
 ]
 
 def transform(source):
+    # KiriKit fetch.sh already applies its upstream BOM-length fix.
+    # Normalize that exact block so the combined source has one size update.
+    shiori_bom_fix = (
+        "#ifdef SHIORIKRKR\n"
+        "        size = raw.size(); // Shiori: without the BOM just taken off\n"
+        "#endif\n"
+    )
+    if source.count(shiori_bom_fix) > 1:
+        raise ValueError("Duplicate Shiori BOM fix")
+    source = source.replace(shiori_bom_fix, "", 1)
     for old, new in REPLACEMENTS:
         if source.count(old) != 1:
             raise ValueError('Unexpected upstream source: ' + old[:90])
