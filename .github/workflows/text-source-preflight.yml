@@ -52,5 +52,37 @@ jobs:
           git -C combined diff --check -- cpp/core/base/TextStream.cpp cpp/core/base/ScriptMgnIntf.cpp
           test "$(grep -c 'size = raw.size();' combined/cpp/core/base/TextStream.cpp)" -eq 1
           grep -q KIRIMOTION_SCRIPT combined/cpp/core/base/ScriptMgnIntf.cpp
+      - name: Compile and execute native encoding conversion tests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("combined/cpp/core/base/TextStream.cpp").read_text()
+          start = source.index("            auto strict = [&]")
+          end = source.index('            if(strict("UTF-8"))', start)
+          body = source[start:end]
+          Path("encoding-test.cpp").write_text(r'''
+          #include <iconv.h>
+          #include <vector>
+          #include <string>
+          #include <cassert>
+          #include <cstddef>
+          bool decode(std::vector<unsigned char> raw, std::u16string& _buffer) {
+          ''' + body + r'''
+              return strict("UTF-8") || strict("CP932");
+          }
+          int main() {
+              std::u16string out;
+              assert(decode({0x41, 0x42}, out) && out == u"AB");
+              assert(decode({0xe3, 0x81, 0x82}, out) && out == u"\u3042");
+              assert(decode({0x82, 0xa0}, out) && out == u"\u3042");
+              assert(decode({0xf0, 0x9f, 0x98, 0x80}, out) && out == u"\U0001f600");
+              assert(!decode({0x82}, out));
+              assert(!decode({0xff, 0xff}, out));
+          }
+          ''')
+          PY
+          c++ -std=c++17 -Wall -Wextra -Werror encoding-test.cpp -o encoding-test
+          ./encoding-test
       - name: Record scope
-        run: echo 'Source transformation only; C++ compilation and runtime tests are separate.' >> "$GITHUB_STEP_SUMMARY"
+        run: echo 'Source transformation and isolated native encoding test; full iOS engine compilation and runtime tests are separate.' >> "$GITHUB_STEP_SUMMARY"
