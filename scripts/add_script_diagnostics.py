@@ -9,7 +9,7 @@ from pathlib import Path
 REPLACEMENTS = [
   [
     "        if(stream) {\n            bool isbytecode = TVPScriptEngine->LoadByteCode(",
-    "        if(stream) {\n            spdlog::info(\"KIRIMOTION_SCRIPT binary-open: {} bytes={}\", shortname.AsStdString(), stream->GetSize());\n            bool isbytecode = TVPScriptEngine->LoadByteCode("
+    "        if(stream) {\n            spdlog::info(\"KIRIMOTION_SCRIPT binary-open: {} bytes={}\", shortname.AsStdString(), stream->GetSize());\n            const bool archive = place.AsStdString().find('>') != std::string::npos;\n            spdlog::info(\"KIRIMOTION_SCRIPT storage-kind: {}\", archive ? \"archive\" : \"loose\");\n            bool isbytecode = TVPScriptEngine->LoadByteCode("
   ],
   [
     "                stream.get(), result, context, shortname.c_str());\n\n            if(isbytecode) {",
@@ -17,7 +17,7 @@ REPLACEMENTS = [
   ],
   [
     "    std::unique_ptr<iTJSTextReadStream> stream{ TVPCreateTextStreamForRead(\n        place, modestr) };\n    ttstr buffer;\n    stream->Read(buffer, 0);",
-    "    spdlog::info(\"KIRIMOTION_SCRIPT text-open: {}\", shortname.AsStdString());\n    std::unique_ptr<iTJSTextReadStream> stream{ TVPCreateTextStreamForRead(\n        place, modestr) };\n    ttstr buffer;\n    stream->Read(buffer, 0);\n    spdlog::info(\"KIRIMOTION_SCRIPT text-ready: {} units={}\", shortname.AsStdString(), buffer.GetLen());"
+    "    spdlog::info(\"KIRIMOTION_SCRIPT text-open: {}\", shortname.AsStdString());\n    std::unique_ptr<iTJSTextReadStream> stream{ TVPCreateTextStreamForRead(\n        place, modestr) };\n    ttstr buffer;\n    stream->Read(buffer, 0);\n    spdlog::info(\"KIRIMOTION_SCRIPT text-ready: {} units={}\", shortname.AsStdString(), buffer.GetLen());\n    size_t controls = 0, zeros = 0;\n    for(size_t i = 0; i < static_cast<size_t>(buffer.GetLen()); ++i) {\n        const auto c = buffer.c_str()[i];\n        if(c == 0) ++zeros;\n        if(c < 32 && c != 9 && c != 10 && c != 13) ++controls;\n    }\n    spdlog::info(\"KIRIMOTION_SCRIPT text-shape: controls={} nul={}\", controls, zeros);"
   ]
 ]
 
