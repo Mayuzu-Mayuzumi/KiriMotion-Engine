@@ -51,7 +51,9 @@ REPLACEMENTS = [
   [
     "                encoding);\n            _buffer = boost::locale::conv::utf_to_utf<char16_t>(wide);",
     "                encoding, boost::locale::conv::stop);\n            _buffer = boost::locale::conv::utf_to_utf<char16_t>(wide, boost::locale::conv::stop);"
-  ]
+  ],
+  ["        _stream->SetPosition(ofs);\n\n        auto size = static_cast<size_t>(_stream->GetSize() - ofs);","        if(ofs > _stream->GetSize())\n            TVPThrowExceptionMessage(TVPUnsupportedCipherMode, name);\n        _stream->SetPosition(ofs);\n        auto size = static_cast<size_t>(_stream->GetSize() - ofs);\n        if(size == 0) return;"],
+  ["                std::uint64_t compressed =\n                    *reinterpret_cast<std::uint64_t *>(ptr);\n                ptr += 8;\n                std::uint64_t uncompressed =\n                    *reinterpret_cast<std::uint64_t *>(ptr);\n                ptr += 8;","                auto readLE64 = [](const std::uint8_t *p) {\n                    std::uint64_t v = 0;\n                    for(unsigned i = 0; i < 8; ++i)\n                        v |= static_cast<std::uint64_t>(p[i]) << (8 * i);\n                    return v;\n                };\n                const auto compressed = readLE64(ptr);\n                ptr += 8;\n                const auto uncompressed = readLE64(ptr);\n                ptr += 8;\n                // Bound standard compressed-text payloads before copying or allocating.\n                if(compressed > size - 21 || uncompressed % 2 != 0 ||\n                   uncompressed > 256ULL * 1024 * 1024 ||\n                   compressed > static_cast<std::uint64_t>(~0UL))\n                    TVPThrowExceptionMessage(TVPUnsupportedCipherMode, name);"]
 ]
 
 def transform(source):
