@@ -10,6 +10,8 @@ on:
         options:
           - macos-15-intel
           - macos-26-intel
+          - macos-15
+          - macos-26
 permissions:
   contents: read
   actions: read
@@ -19,6 +21,17 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - name: Verify host and iOS toolchain
+        run: |
+          set -euo pipefail
+          uname -m
+          sw_vers
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          cmake --version
+          ninja --version
+          brew --prefix
       - name: Install current Bison
         run: |
           brew install bison
@@ -39,7 +52,11 @@ jobs:
           github-token: ${{ github.token }}
           path: shiori/Vendor/ShioriFFmpeg.xcframework
       - name: Check FFmpeg
-        run: test -s shiori/Vendor/ShioriFFmpeg.xcframework/ios-arm64/libffmpeg.a
+        run: |
+          set -euo pipefail
+          LIB=shiori/Vendor/ShioriFFmpeg.xcframework/ios-arm64/libffmpeg.a
+          test -s "$LIB"
+          lipo "$LIB" -verify_arch arm64
       - name: Fetch dependencies
         working-directory: engine
         run: bash Scripts/krkr2/fetch.sh arm64-ios
