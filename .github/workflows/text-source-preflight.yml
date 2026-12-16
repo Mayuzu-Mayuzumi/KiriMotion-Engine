@@ -1,0 +1,36 @@
+name: Standard text source preflight
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/fix_standard_text_stream.py'
+      - 'scripts/test_standard_text_stream.py'
+      - '.github/workflows/text-source-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  source-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact upstream text source
+        run: |
+          set -euo pipefail
+          mkdir -p upstream/cpp/core/base
+          curl --fail --location --retry 2 -o upstream/cpp/core/base/TextStream.cpp https://raw.githubusercontent.com/2468785842/krkr2/3ac366c439a142f1712ed3059cb80184cb102dbf/cpp/core/base/TextStream.cpp
+      - name: Validate Python syntax
+        run: python3 -m py_compile scripts/fix_standard_text_stream.py scripts/test_standard_text_stream.py
+      - name: Run source transformation checks
+        run: python3 scripts/test_standard_text_stream.py upstream
+      - name: Verify source changes
+        run: |
+          set -euo pipefail
+          cp upstream/cpp/core/base/TextStream.cpp original.cpp
+          python3 scripts/fix_standard_text_stream.py upstream --check
+          cmp original.cpp upstream/cpp/core/base/TextStream.cpp
+          python3 scripts/fix_standard_text_stream.py upstream
+          diff -u original.cpp upstream/cpp/core/base/TextStream.cpp > standard-text.diff || test "$?" -eq 1
+          test -s standard-text.diff
+      - name: Record scope
+        run: echo 'Source transformation only; C++ compilation and runtime tests are separate.' >> "$GITHUB_STEP_SUMMARY"
