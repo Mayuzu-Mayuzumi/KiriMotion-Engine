@@ -5,6 +5,8 @@ on:
     paths:
       - 'scripts/fix_standard_text_stream.py'
       - 'scripts/test_standard_text_stream.py'
+      - 'scripts/add_script_diagnostics.py'
+      - '.github/workflows/engine-build.yml'
       - '.github/workflows/text-source-preflight.yml'
 permissions:
   contents: read
@@ -32,5 +34,23 @@ jobs:
           python3 scripts/fix_standard_text_stream.py upstream
           diff -u original.cpp upstream/cpp/core/base/TextStream.cpp > standard-text.diff || test "$?" -eq 1
           test -s standard-text.diff
+      - name: Verify combined upstream and local modifications
+        run: |
+          set -euo pipefail
+          git init -q combined
+          git -C combined remote add origin https://github.com/2468785842/krkr2.git
+          git -C combined fetch --depth 1 origin 3ac366c439a142f1712ed3059cb80184cb102dbf
+          git -C combined checkout --detach FETCH_HEAD
+          curl --fail --location --retry 2 -o shiori.diff https://raw.githubusercontent.com/OWCramer/KiriKit/c1393f79f669cbe801c71af08ff6e8ed8ab5e72d/Scripts/krkr2/patches/krkr2/shiori.patch
+          git -C combined apply --whitespace=nowarn shiori.diff
+          python3 -m py_compile scripts/add_script_diagnostics.py
+          python3 scripts/test_standard_text_stream.py combined
+          python3 scripts/fix_standard_text_stream.py combined --check
+          python3 scripts/add_script_diagnostics.py combined --check
+          python3 scripts/fix_standard_text_stream.py combined
+          python3 scripts/add_script_diagnostics.py combined
+          git -C combined diff --check -- cpp/core/base/TextStream.cpp cpp/core/base/ScriptMgnIntf.cpp
+          test "$(grep -c 'size = raw.size();' combined/cpp/core/base/TextStream.cpp)" -eq 1
+          grep -q KIRIMOTION_SCRIPT combined/cpp/core/base/ScriptMgnIntf.cpp
       - name: Record scope
         run: echo 'Source transformation only; C++ compilation and runtime tests are separate.' >> "$GITHUB_STEP_SUMMARY"
