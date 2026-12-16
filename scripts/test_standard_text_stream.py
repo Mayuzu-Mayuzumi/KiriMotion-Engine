@@ -34,11 +34,14 @@ class TransformTests(unittest.TestCase):
         start = result.index("if(bomSize == 0 &&")
         end = result.index("if(encoding.empty())", start)
         section = result[start:end]
-        utf8 = section.index("utf_to_utf<char16_t>(begin, end, boost::locale::conv::stop)")
-        cp932 = section.index('to_utf<wchar_t>(begin, end, "cp932", boost::locale::conv::stop)')
+        utf8 = section.index('strict("UTF-8")')
+        cp932 = section.index('strict("CP932")')
         self.assertLess(utf8, cp932)
         self.assertIn('encoding == "WINDOWS-1252"', section)
-        self.assertIn("catch(const boost::locale::conv::conversion_error &)", section)
+        self.assertIn('iconv_open("UTF-16LE", charset)', section)
+        self.assertIn('left != 0', section)
+        self.assertIn('iconv_close(cd)', section)
+        self.assertNotIn('boost::locale::conv::conversion_error', result)
         self.assertIn("encoding, boost::locale::conv::stop", result)
 
     def test_drift_rejected(self):
