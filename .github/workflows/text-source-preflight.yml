@@ -42,7 +42,7 @@ jobs:
           git -C combined fetch --depth 1 origin 3ac366c439a142f1712ed3059cb80184cb102dbf
           git -C combined checkout --detach FETCH_HEAD
           curl --fail --location --retry 2 -o shiori.diff https://raw.githubusercontent.com/OWCramer/KiriKit/c1393f79f669cbe801c71af08ff6e8ed8ab5e72d/Scripts/krkr2/patches/krkr2/shiori.patch
-          git -C combined apply --whitespace=nowarn shiori.diff
+          git -C combined apply --whitespace=nowarn "$PWD/shiori.diff"
           python3 -m py_compile scripts/add_script_diagnostics.py
           python3 scripts/test_standard_text_stream.py combined
           python3 scripts/fix_standard_text_stream.py combined --check
