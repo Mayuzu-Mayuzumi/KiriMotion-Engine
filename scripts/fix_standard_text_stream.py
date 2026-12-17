@@ -10,7 +10,7 @@ from pathlib import Path
 REPLACEMENTS = [
   [
     "#include <cstdint>",
-    "#include <cstdint>\n#include <iconv.h>"
+    "#include <cstdint>\n#include <iconv.h>\n#include <algorithm>"
   ],
   [
     "    // --- 检查 BOM ---\n    if(size >= 2",
@@ -42,7 +42,7 @@ REPLACEMENTS = [
   ],
   [
     "        if(encoding.empty())\n            encoding = G_DefaultReadEncoding; // 默认回退",
-    "        if(bomSize == 0 && (encoding.empty() || encoding == \"WINDOWS-1252\" || encoding == \"SHIFT_JIS\" || encoding == \"cp932\" || encoding == \"UTF-8\")) {\n            auto strict = [&](const char *charset) {\n                iconv_t cd = iconv_open(\"UTF-16LE\", charset);\n                if(cd == reinterpret_cast<iconv_t>(-1)) return false;\n                std::vector<char> out(raw.size() * 2 + 4);\n                char *in = reinterpret_cast<char *>(raw.data());\n                char *dest = out.data();\n                size_t left = raw.size(), space = out.size();\n                const auto rc = iconv(cd, &in, &left, &dest, &space);\n                iconv_close(cd);\n                if(rc == static_cast<size_t>(-1) || left != 0) return false;\n                const size_t bytes = out.size() - space;\n                if(bytes % 2) return false;\n                _buffer.resize(bytes / 2);\n                for(size_t i = 0; i < bytes; i += 2)\n                    _buffer[i / 2] = static_cast<char16_t>(static_cast<unsigned char>(out[i]) | (static_cast<unsigned char>(out[i + 1]) << 8));\n                return true;\n            };\n            if(strict(\"UTF-8\")) return;\n            if(strict(\"CP932\")) return;\n            TVPThrowExceptionMessage(TJSNarrowToWideConversionError);\n        }\n        if(encoding.empty())\n            encoding = G_DefaultReadEncoding;"
+    "        const bool asciiMismatch = encoding == \"ASCII\" && std::any_of(raw.begin(), raw.end(), [](std::uint8_t b) { return b > 0x7f; });\n        if(asciiMismatch) spdlog::info(\"KIRIMOTION_TEXT inconsistent-ascii-detector\");\n        if(bomSize == 0 && (asciiMismatch || encoding.empty() || encoding == \"WINDOWS-1252\" || encoding == \"SHIFT_JIS\" || encoding == \"cp932\" || encoding == \"UTF-8\")) {\n            auto strict = [&](const char *charset) {\n                iconv_t cd = iconv_open(\"UTF-16LE\", charset);\n                if(cd == reinterpret_cast<iconv_t>(-1)) return false;\n                std::vector<char> out(raw.size() * 2 + 4);\n                char *in = reinterpret_cast<char *>(raw.data());\n                char *dest = out.data();\n                size_t left = raw.size(), space = out.size();\n                const auto rc = iconv(cd, &in, &left, &dest, &space);\n                iconv_close(cd);\n                if(rc == static_cast<size_t>(-1) || left != 0) return false;\n                const size_t bytes = out.size() - space;\n                if(bytes % 2) return false;\n                _buffer.resize(bytes / 2);\n                for(size_t i = 0; i < bytes; i += 2)\n                    _buffer[i / 2] = static_cast<char16_t>(static_cast<unsigned char>(out[i]) | (static_cast<unsigned char>(out[i + 1]) << 8));\n                return true;\n            };\n            if(strict(\"UTF-8\")) return;\n            if(strict(\"CP932\")) return;\n            TVPThrowExceptionMessage(TJSNarrowToWideConversionError);\n        }\n        if(encoding.empty())\n            encoding = G_DefaultReadEncoding;"
   ],
   [
     "                reinterpret_cast<const char *>(raw.data() + size));\n            return;",

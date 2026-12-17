@@ -61,18 +61,31 @@ jobs:
           start = source.index("            auto strict = [&]")
           end = source.index('            if(strict("UTF-8"))', start)
           body = source[start:end]
+          gate = next(line for line in source.splitlines() if "const bool asciiMismatch =" in line).strip()
           Path("encoding-test.cpp").write_text(r'''
           #include <iconv.h>
+          #include <algorithm>
+          #include <cstdint>
           #include <vector>
           #include <string>
           #include <cassert>
           #include <cstddef>
+          bool mismatch(const std::string& encoding, const std::vector<std::uint8_t>& raw) {
+          ''' + gate + r'''
+              return asciiMismatch;
+          }
           bool decode(std::vector<unsigned char> raw, std::u16string& _buffer) {
           ''' + body + r'''
               return strict("UTF-8") || strict("CP932");
           }
           int main() {
               std::u16string out;
+              assert(!mismatch("ASCII", {0x41, 0x42}));
+              assert(mismatch("ASCII", {0x82, 0xa0}));
+              assert(mismatch("ASCII", {0xe3, 0x81, 0x82}));
+              assert(!mismatch("ISO-8859-13", {0x82, 0xa0}));
+              assert(mismatch("ASCII", {0xff}));
+              assert(!decode({0xff}, out));
               assert(decode({0x41, 0x42}, out) && out == u"AB");
               assert(decode({0xe3, 0x81, 0x82}, out) && out == u"\u3042");
               assert(decode({0x82, 0xa0}, out) && out == u"\u3042");

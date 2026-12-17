@@ -38,6 +38,8 @@ class TransformTests(unittest.TestCase):
         cp932 = section.index('strict("CP932")')
         self.assertLess(utf8, cp932)
         self.assertIn('encoding == "WINDOWS-1252"', section)
+        self.assertIn("asciiMismatch || encoding.empty()", section)
+        self.assertIn('const bool asciiMismatch = encoding == "ASCII" && std::any_of', result)
         self.assertIn('iconv_open("UTF-16LE", charset)', section)
         self.assertIn('left != 0', section)
         self.assertIn('iconv_close(cd)', section)
