@@ -1,0 +1,22 @@
+name: Standard TJS bytecode preflight
+on:
+  push:
+    branches: ['next/v0.4.1-xp3-preflight']
+    paths:
+      - 'scripts/*standard_bytecode_stream.py'
+      - '.github/workflows/bytecode-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git clone https://github.com/2468785842/krkr2.git upstream
+          git -C upstream checkout 3ac366c439a142f1712ed3059cb80184cb102dbf
+          KRKR_ROOT=upstream python3 scripts/test_standard_bytecode_stream.py
+          python3 scripts/fix_standard_bytecode_stream.py upstream --check
+          python3 scripts/fix_standard_bytecode_stream.py upstream
+          git -C upstream diff --check
