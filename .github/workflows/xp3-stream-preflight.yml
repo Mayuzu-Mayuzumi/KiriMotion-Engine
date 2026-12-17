@@ -1,0 +1,25 @@
+name: Standard XP3 stream preflight
+on:
+  push:
+    branches: ['next/v0.4.1-xp3-preflight']
+    paths:
+      - 'scripts/test_standard_xp3_stream.py'
+      - 'scripts/test_standard_xp3_stream.cpp'
+      - '.github/workflows/xp3-stream-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-stream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned upstream XP3 stream source
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 -o upstream-xp3.cpp https://raw.githubusercontent.com/2468785842/krkr2/3ac366c439a142f1712ed3059cb80184cb102dbf/cpp/core/base/XP3Archive.cpp
+      - name: Native synthetic stream regression tests
+        run: python3 scripts/test_standard_xp3_stream.py upstream-xp3.cpp
+      - name: Record scope
+        run: echo 'Synthetic raw/zlib segment stream read and seek tests only; no real archive parser, live cache or iOS runtime validation.' >> "$GITHUB_STEP_SUMMARY"
