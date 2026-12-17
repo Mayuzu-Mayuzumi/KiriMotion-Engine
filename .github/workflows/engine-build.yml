@@ -75,6 +75,8 @@ jobs:
           ROOT=engine/Vendor/krkr2
           python3 scripts/fix_startup_project.py engine --check
           python3 scripts/test_script_text_integrity.py
+          python3 scripts/fix_standard_xp3_index.py "$ROOT" --check
+          python3 scripts/fix_standard_xp3_index.py "$ROOT"
           python3 scripts/fix_standard_text_stream.py "$ROOT" --check
           python3 scripts/add_script_diagnostics.py "$ROOT" --check
           python3 scripts/fix_standard_text_stream.py "$ROOT"

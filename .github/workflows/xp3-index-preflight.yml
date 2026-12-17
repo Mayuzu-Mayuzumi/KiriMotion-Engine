@@ -1,0 +1,36 @@
+name: Standard XP3 index preflight
+on:
+  push:
+    branches: ['next/v0.4.1-xp3-preflight']
+    paths:
+      - 'scripts/fix_standard_xp3_index.py'
+      - 'scripts/test_standard_xp3_index.py'
+      - 'scripts/test_standard_xp3_index.cpp'
+      - '.github/workflows/xp3-index-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned upstream standard parser
+        run: |
+          set -euo pipefail
+          mkdir -p cpp/core/base
+          curl --fail --location --retry 2 -o cpp/core/base/XP3Archive.cpp https://raw.githubusercontent.com/2468785842/krkr2/3ac366c439a142f1712ed3059cb80184cb102dbf/cpp/core/base/XP3Archive.cpp
+      - name: Verify new index bounds against exact parser
+        run: |
+          python3 scripts/test_standard_xp3_index.py cpp/core/base/XP3Archive.cpp
+          python3 scripts/fix_standard_xp3_index.py . --check
+      - name: Check coexistence with pinned Shiori patch
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 2 -o shiori.diff https://raw.githubusercontent.com/OWCramer/KiriKit/c1393f79f669cbe801c71af08ff6e8ed8ab5e72d/Scripts/krkr2/patches/krkr2/shiori.patch
+          git apply --include=cpp/core/base/XP3Archive.cpp shiori.diff
+          python3 scripts/test_standard_xp3_index.py cpp/core/base/XP3Archive.cpp
+          python3 scripts/fix_standard_xp3_index.py . --check
+      - name: Record scope
+        run: echo 'Synthetic raw, zlib and continued standard indices; malformed chunk bounds. No header, live filesystem, SHIORIKRKR-specific branches, protected input or iOS runtime validation.' >> "$GITHUB_STEP_SUMMARY"
