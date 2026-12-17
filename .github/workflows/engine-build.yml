@@ -64,10 +64,16 @@ jobs:
         run: |
           set -euo pipefail
           ROOT=engine/Vendor/krkr2
+          python3 scripts/fix_startup_project.py engine --check
+          python3 scripts/test_script_text_integrity.py
           python3 scripts/fix_standard_text_stream.py "$ROOT" --check
           python3 scripts/add_script_diagnostics.py "$ROOT" --check
           python3 scripts/fix_standard_text_stream.py "$ROOT"
           python3 scripts/add_script_diagnostics.py "$ROOT"
+          python3 scripts/fix_script_text_integrity.py "$ROOT" --check
+          python3 scripts/fix_script_text_integrity.py "$ROOT"
+          python3 scripts/fix_startup_project.py engine
+          git -C engine diff --check
           git -C "$ROOT" diff --check
       - name: Verify engine source revision
         run: test "$(git -C engine/Vendor/krkr2 rev-parse HEAD)" = 3ac366c439a142f1712ed3059cb80184cb102dbf
@@ -86,7 +92,7 @@ jobs:
           shasum -a 256 "$BIN"
       - uses: actions/upload-artifact@v4
         with:
-          name: KiriKit-device-test
+          name: KiriKit-device-next-startup
           path: engine/build/shiorikrkr/frameworks/device/ShioriKrkr.framework
           retention-days: 7
           if-no-files-found: error
