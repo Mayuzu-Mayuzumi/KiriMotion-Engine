@@ -1,12 +1,38 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Bounds checks for the pinned upstream XP3 index parser.
+"""XP3 index bounds checks and read-only integrity diagnostics for TJS streams.
 No change to extraction filters, protected-file policy or game data.
 """
 import argparse
 from pathlib import Path
 
 REPLACEMENTS = [
+    ('#include <zlib.h>', '#include <zlib.h>\n#include <spdlog/spdlog.h>'),
+    ('                return write_size; // could not read more',
+     '                goto read_finished; // also check complete reads ending at EOF'),
+    ('\n    return write_size;\n}', '''
+read_finished:
+    // Compare only a complete, bounded single read. Do not log hashes or content.
+    if(write_size && write_size == OrgSize && CurPos == OrgSize &&
+       write_size <= 4u * 1024 * 1024) {
+        const auto &name = Owner->GetName(StorageIndex);
+        const auto len = name.GetLen();
+        if(len >= 4) {
+            const auto *ext = name.c_str() + len - 4;
+            if(ext[0] == '.' && (ext[1] == 't' || ext[1] == 'T') &&
+               (ext[2] == 'j' || ext[2] == 'J') && (ext[3] == 's' || ext[3] == 'S')) {
+                const auto stored = Owner->GetFileHash(StorageIndex);
+                const char *status = "unavailable";
+                if(stored && !TVPXP3ArchiveExtractionFilter) {
+                    const auto actual = adler32(1, static_cast<const Bytef *>(buffer), write_size);
+                    status = actual == stored ? "match" : "different";
+                }
+                spdlog::info("KIRIMOTION_XP3 full-read bytes={} adlr={}", write_size, status);
+            }
+        }
+    }
+    return write_size;
+}'''),
     ("            if(indexdata)\n                delete[] indexdata;",
      "            if(indexdata) {\n                delete[] indexdata;\n                indexdata = nullptr;\n            }"),
     ("                // read info sub-chunk\n                tArchiveItem item;",

@@ -34,12 +34,22 @@ struct tTJSBinaryStream {
     }
 };
 // @UPSTREAM_SEGMENT@
+namespace spdlog {
+    std::vector<std::string> reports;
+    void info(const char*, unsigned, const char *result) { reports.emplace_back(result); }
+}
+struct EntryName : std::string {
+    using std::string::string;
+    size_t GetLen() const { return size(); }
+};
 struct tTVPXP3Archive {
+    unsigned checksum = 0;
+    EntryName entry = "sample.TjS";
     void AddRef() {}
     void Release() {}
     std::string GetName() const { return "synthetic"; }
-    std::string GetName(int) const { return "synthetic"; }
-    unsigned GetFileHash(int) const { return 0; }
+    const EntryName& GetName(int) const { return entry; }
+    unsigned GetFileHash(int) const { return checksum; }
 };
 void TVPReleaseCachedArchiveHandle(tTVPXP3Archive*, tTJSBinaryStream*) {}
 struct tTVPXP3ArchiveSegment {
@@ -102,9 +112,29 @@ void exercise(std::vector<bool> formats, size_t chunk_size) {
     }
     tTVPXP3ArchiveStream stream(&owner, 0, &segments, &file, expected.size());
     std::vector<uint8_t> actual(expected.size() + 9);
+    owner.checksum = adler32(1, expected.data(), expected.size());
+    spdlog::reports.clear();
     assert(stream.Read(actual.data(), actual.size()) == expected.size());
     assert(std::equal(expected.begin(), expected.end(), actual.begin()));
     assert(stream.Read(actual.data(), 1) == 0);
+    assert(spdlog::reports == std::vector<std::string>{"match"});
+    auto reread = [&](unsigned length, const std::string& expectedReport) {
+        spdlog::reports.clear();
+        assert(stream.Seek(0, TJS_BS_SEEK_SET) == 0);
+        assert(stream.Read(actual.data(), length) == length);
+        assert(std::equal(actual.begin(), actual.begin()+length, expected.begin()));
+        if(expectedReport.empty()) assert(spdlog::reports.empty());
+        else assert(spdlog::reports == std::vector<std::string>{expectedReport});
+    };
+    reread(12, "");
+    reread(expected.size(), "match");
+    owner.checksum ^= 1;
+    reread(expected.size(), "different");
+    owner.checksum = 0;
+    reread(expected.size(), "unavailable");
+    owner.entry = "image.png";
+    reread(expected.size(), "");
+    if(formats.size() == 1) return;
     // Backward seek, boundary crossing, and return to the same segment.
     assert(stream.Seek(chunk_size - 2, TJS_BS_SEEK_SET) == chunk_size - 2);
     assert(stream.Read(actual.data(), 7) == 7);
@@ -124,6 +154,8 @@ void exercise(std::vector<bool> formats, size_t chunk_size) {
     std::cout << "PASS: " << formats.size() << " segments, " << chunk_size << " bytes each\n";
 }
 int main() {
+    exercise({true}, 256);
+    exercise({false}, 4096);
     exercise({false,false,false}, 41);
     exercise({true,true,true}, 53);
     exercise({false,true,false,true}, 61);

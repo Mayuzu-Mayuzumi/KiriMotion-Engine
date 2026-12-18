@@ -7,12 +7,13 @@ it does not test the XP3 index parser, real archive I/O, live cache or iOS ABI.
 No external archive, game data or protected input is accepted.
 """
 from pathlib import Path
+from fix_standard_xp3_index import transform
 import subprocess
 import sys
 import tempfile
 
 def main():
-    source = Path(sys.argv[1]).read_text(encoding="utf-8")
+    source = transform(Path(sys.argv[1]).read_text(encoding="utf-8"))
     # Extract the original class and method definitions without alteration.
     def section(start, end):
         assert source.count(start) == source.count(end) == 1
