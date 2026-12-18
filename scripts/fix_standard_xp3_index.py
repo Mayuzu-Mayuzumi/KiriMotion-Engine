@@ -7,6 +7,12 @@ import argparse
 from pathlib import Path
 
 REPLACEMENTS = [
+    ("        tjs_uint8 *indata = new tjs_uint8[insize];\n        try {\n            instream->Read(indata, insize);",
+     """        if(insize > static_cast<tjs_uint>(-1))
+            TVPThrowExceptionMessage(TVPReadError);
+        tjs_uint8 *indata = new tjs_uint8[insize];
+        try {
+            instream->ReadBuffer(indata, static_cast<tjs_uint>(insize));"""),
     ('#include <zlib.h>', '#include <zlib.h>\n#include <spdlog/spdlog.h>'),
     ('                return write_size; // could not read more',
      '                goto read_finished; // also check complete reads ending at EOF'),

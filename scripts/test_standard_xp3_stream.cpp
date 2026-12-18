@@ -15,6 +15,7 @@ using tjs_uint64 = uint64_t;
 using tjs_int64 = int64_t;
 using tjs_int = int;
 using tjs_uint8 = uint8_t;
+constexpr int TVPReadError = 2;
 constexpr int TVPUncompressionFailed = 1;
 constexpr unsigned TVP_SEGCACHE_ONE_LIMIT = 1024 * 1024;
 constexpr int TJS_BS_SEEK_SET = 0, TJS_BS_SEEK_CUR = 1, TJS_BS_SEEK_END = 2;
@@ -153,7 +154,24 @@ void exercise(std::vector<bool> formats, size_t chunk_size) {
     }
     std::cout << "PASS: " << formats.size() << " segments, " << chunk_size << " bytes each\n";
 }
+void checkShortCompressedRead() {
+    tTJSBinaryStream file;
+    const std::vector<uint8_t> input(256, 42);
+    unsigned long size = compressBound(input.size());
+    file.bytes.resize(size);
+    assert(compress2(file.bytes.data(), &size, input.data(), input.size(), Z_BEST_SPEED) == Z_OK);
+    file.bytes.resize(size);
+    tTVPSegmentData data;
+    try {
+        data.SetData(input.size(), &file, size + 1);
+        assert(false && "short compressed read must fail before decompression");
+    } catch (const std::runtime_error &error) {
+        assert(std::string(error.what()) == "short read");
+    }
+}
+
 int main() {
+    checkShortCompressedRead();
     exercise({true}, 256);
     exercise({false}, 4096);
     exercise({false,false,false}, 41);
