@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Source-transform regression checks; not an engine runtime test."""
+"""Source transformations and isolated native diagnostics for the pinned text reader."""
 import importlib.util
 import pathlib
 import subprocess
@@ -45,6 +45,70 @@ class TransformTests(unittest.TestCase):
         self.assertIn('iconv_close(cd)', section)
         self.assertNotIn('boost::locale::conv::conversion_error', result)
         self.assertIn("encoding, boost::locale::conv::stop", result)
+
+    def test_failure_metadata(self):
+        source = fix.transform(self.original)
+        start = source.index("    tjs_uint Read(tTJSString &targ")
+        read = source[start:source.index("    void Destruct()", start)]
+        start = source.index("            size_t zeroEven")
+        zeros = source[start:source.index("            TVPThrowExceptionMessage", start)]
+        cpp = r'''
+#include <algorithm>
+#include <cassert>
+#include <string>
+#include <vector>
+using tjs_uint = unsigned;
+using tjs_char = char16_t;
+namespace spdlog {
+    std::string kind;
+    size_t even, odd;
+    void info(const char*, size_t, size_t, const char* value) { kind = value; }
+    void info(const char*, size_t a, size_t b) { even = a; odd = b; }
+}
+struct tTJSString {
+    std::u16string text;
+    void Clear() { text.clear(); }
+    tjs_char* AllocBuffer(size_t n) { text.resize(n + 1); return text.data(); }
+    void FixLen() { text.resize(std::char_traits<char16_t>::length(text.c_str())); }
+    size_t GetLen() const { return text.size(); }
+};
+struct Reader {
+    std::u16string _buffer;
+    size_t _pos = 0;
+''' + read.replace(" override", "") + r'''
+};
+void check(std::u16string data, const char* expected, size_t offset = 0, unsigned limit = 0) {
+    Reader reader{data, offset};
+    tTJSString dest;
+    spdlog::kind.clear();
+    auto units = reader.Read(dest, limit);
+    assert(spdlog::kind == expected);
+    assert((units == dest.GetLen()) == spdlog::kind.empty());
+}
+void count(const std::vector<unsigned char>& raw) {
+''' + zeros + r'''
+}
+int main() {
+    using namespace std::string_literals;
+    check(u"abc", "");
+    check(u"日本語", "");
+    check(u"a\0"s, "single-terminal");
+    check(u"a\0\0"s, "trailing-padding");
+    check(u"\0a"s, "leading");
+    check(u"a\0b"s, "embedded");
+    check(u"xya\0b"s, "single-terminal", 2, 2);
+    check(u"xya\0b"s, "", 2, 1);
+    count({0, 1, 0, 0, 2});
+    assert(spdlog::even == 2 && spdlog::odd == 1);
+    count({1, 2});
+    assert(spdlog::even == 0 && spdlog::odd == 0);
+}
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            exe = pathlib.Path(temp) / "failure-metadata"
+            subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            "-x", "c++", "-", "-o", str(exe)], input=cpp, text=True, check=True)
+            subprocess.run([str(exe)], check=True)
 
     def test_drift_rejected(self):
         for old, _ in fix.REPLACEMENTS:

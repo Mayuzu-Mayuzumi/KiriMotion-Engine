@@ -56,7 +56,40 @@ REPLACEMENTS = [
   ["                std::uint64_t compressed =\n                    *reinterpret_cast<std::uint64_t *>(ptr);\n                ptr += 8;\n                std::uint64_t uncompressed =\n                    *reinterpret_cast<std::uint64_t *>(ptr);\n                ptr += 8;","                auto readLE64 = [](const std::uint8_t *p) {\n                    std::uint64_t v = 0;\n                    for(unsigned i = 0; i < 8; ++i)\n                        v |= static_cast<std::uint64_t>(p[i]) << (8 * i);\n                    return v;\n                };\n                const auto compressed = readLE64(ptr);\n                ptr += 8;\n                const auto uncompressed = readLE64(ptr);\n                ptr += 8;\n                // Bound standard compressed-text payloads before copying or allocating.\n                if(compressed > size - 21 || uncompressed % 2 != 0 ||\n                   uncompressed > 256ULL * 1024 * 1024 ||\n                   compressed > static_cast<std::uint64_t>(~0UL))\n                    TVPThrowExceptionMessage(TVPUnsupportedCipherMode, name);"],
   ["        std::string encoding = checkTextEncoding(raw.data(), size, bomSize);","        std::string encoding = checkTextEncoding(raw.data(), size, bomSize);\n        spdlog::info(\"KIRIMOTION_TEXT detector={} bom={} bytes={}\", encoding.empty() ? \"unknown\" : encoding, static_cast<unsigned>(bomSize), size);"],
   ["            if(strict(\"UTF-8\")) return;","            if(strict(\"UTF-8\")) { spdlog::info(\"KIRIMOTION_TEXT selected=UTF-8\"); return; }"],
-  ["            if(strict(\"CP932\")) return;","            if(strict(\"CP932\")) { spdlog::info(\"KIRIMOTION_TEXT selected=CP932\"); return; }\n            spdlog::info(\"KIRIMOTION_TEXT strict-conversion-failed\");"],
+  [
+    '            if(strict("CP932")) return;',
+    '''            if(strict("CP932")) { spdlog::info("KIRIMOTION_TEXT selected=CP932"); return; }
+            size_t zeroEven = 0, zeroOdd = 0;
+            for(size_t i = 0; i < raw.size(); ++i) {
+                if(raw[i] == 0) {
+                    if(i % 2 == 0) ++zeroEven;
+                    else ++zeroOdd;
+                }
+            }
+            spdlog::info("KIRIMOTION_TEXT strict-conversion-failed zero-even={} zero-odd={}",
+                         zeroEven, zeroOdd);'''
+  ],
+  [
+    "        targ.FixLen();\n        return n;",
+    '''        targ.FixLen();
+        if(static_cast<size_t>(targ.GetLen()) != n) {
+            // Inspect the original slice. FixLen may have shortened the destination.
+            const auto begin = _buffer.data() + (_pos - n);
+            const auto end = begin + n;
+            const auto first = std::find(begin, end, char16_t{0});
+            const char *kind = "no-nul";
+            if(first != end) {
+                if(first == begin) kind = "leading";
+                else if(first + 1 == end) kind = "single-terminal";
+                else if(std::all_of(first, end, [](char16_t c) { return c == 0; }))
+                    kind = "trailing-padding";
+                else kind = "embedded";
+            }
+            spdlog::info("KIRIMOTION_TEXT length-detail units={} logical={} nul={}",
+                         n, targ.GetLen(), kind);
+        }
+        return n;'''
+  ],
   ["        if(encoding == \"ASCII\") {","        spdlog::info(\"KIRIMOTION_TEXT selected={}\", encoding);\n        if(encoding == \"ASCII\") {"]
 ]
 
