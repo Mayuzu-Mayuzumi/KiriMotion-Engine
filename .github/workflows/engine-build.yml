@@ -68,7 +68,15 @@ jobs:
           lipo "$LIB" -verify_arch arm64
       - name: Fetch dependencies
         working-directory: engine
-        run: bash Scripts/krkr2/fetch.sh arm64-ios
+        # Fetch the identical pinned commit from a public fork while upstream is unavailable.
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: url.https://github.com/Mikage-Next/krkrsdl3.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/krkrsdl3/krkrsdl3
+        run: |
+          set -euo pipefail
+          bash Scripts/krkr2/fetch.sh arm64-ios
+          test "$(git -C Vendor/krkrsdl3 rev-parse HEAD)" = 358b0469bd41ffd2fc8cc08bcaa1e205e817aff9
       - name: Check and apply standard compatibility changes
         run: |
           set -euo pipefail
