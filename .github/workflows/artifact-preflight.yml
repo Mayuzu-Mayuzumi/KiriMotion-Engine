@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   verify-startup:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Verify startup engine ZIP and bridge exports
@@ -20,16 +20,89 @@ jobs:
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17314857397/zip" > engine.zip
           echo '59532cc988bd7498673dd1722046f9124e9ecb0ffbc9ba09d39319a77a98365b  engine.zip' | shasum -a 256 -c -
-          unzip -t engine.zip
-          unzip -q engine.zip -d engine
-          BIN="$(find engine -type f -name ShioriKrkr -print -quit)"
-          lipo "$BIN" -verify_arch arm64
-          xcrun vtool -show-build "$BIN" | grep -E 'platform IOS$'
-          shasum -a 256 "$BIN"
-          nm -gU "$BIN" > exports.txt
-          for S in start tick stop frame take_view canvas_size pointer touch wheel key eval capture cursor; do
-            grep -E "[[:space:]]_shiorikrkr_${S}$" exports.txt
-          done
+          python3 - engine.zip <<'PY'
+          """Read-only checks for the GitHub Actions ShioriKrkr device artifact."""
+          import hashlib
+          import json
+          import struct
+          import sys
+          from pathlib import Path, PurePosixPath
+          from zipfile import ZipFile
+          
+          
+          def require(condition, reason):
+              if not condition:
+                  raise ValueError(reason)
+          
+          
+          def version(value):
+              return f"{value >> 16}.{(value >> 8) & 255}.{value & 255}"
+          
+          
+          def verify(path):
+              with ZipFile(path) as archive:
+                  require(archive.testzip() is None, "ZIP CRC failure")
+                  matches = [item for item in archive.infolist()
+                             if not item.is_dir() and PurePosixPath(item.filename).name == "ShioriKrkr"]
+                  require(len(matches) == 1, "Expected a single ShioriKrkr binary")
+                  data = archive.read(matches[0])
+          
+              magic, cpu, subtype, kind, count, size, _, _ = struct.unpack_from("<8I", data)
+              require((magic, cpu, subtype & 0xffffff, kind) == (0xfeedfacf, 0x100000c, 0, 6),
+                      "Expected thin little-endian arm64 dylib")
+              pos, end = 32, 32 + size
+              require(end <= len(data), "Truncated load commands")
+              libs = []
+              symbols = build = None
+              for _ in range(count):
+                  cmd, length = struct.unpack_from("<II", data, pos)
+                  require(length >= 8 and length % 8 == 0 and pos + length <= end,
+                          "Invalid load command size")
+                  block = data[pos:pos + length]
+                  if cmd == 0x32:  # LC_BUILD_VERSION
+                      require(build is None, "Ambiguous build version")
+                      platform, minimum, sdk, tools = struct.unpack_from("<4I", block, 8)
+                      require(platform == 2 and 0 < minimum <= (18 << 16) and sdk >= minimum
+                              and 24 + tools * 8 <= length, "Incompatible iOS device target")
+                      build = {"minimum": version(minimum), "sdk": version(sdk)}
+                  elif cmd == 2:  # LC_SYMTAB
+                      require(symbols is None, "Ambiguous symbol table")
+                      symbols = struct.unpack_from("<4I", block, 8)
+                  elif cmd in (0xc, 0x80000018, 0x8000001f, 0x20, 0x80000023):
+                      offset, = struct.unpack_from("<I", block, 8)
+                      require(24 <= offset < length, "Invalid dependency name offset")
+                      name = block[offset:block.index(b"\0", offset)].decode()
+                      require(name.startswith(("/System/Library/Frameworks/", "/usr/lib/"))
+                              and ".." not in PurePosixPath(name).parts, f"Unexpected dependency {name}")
+                      libs.append(name)
+                  pos += length
+              require(pos == end and build and libs and symbols, "Missing metadata or dependencies")
+              start, total, strings, nbytes = symbols
+              require(start + 16 * total <= len(data) and strings + nbytes <= len(data),
+                      "Truncated symbol table")
+              names = data[strings:strings + nbytes]
+              expected = {"_shiorikrkr_" + s for s in
+                          "start tick stop frame take_view canvas_size pointer touch wheel key eval capture cursor".split()}
+              missing = expected.copy()
+              for off in range(start, start + 16 * total, 16):
+                  index, flags, section = struct.unpack_from("<IBB", data, off)
+                  if flags == 0x0f and section:  # N_SECT | N_EXT, no private or debug bit
+                      require(index < nbytes, "Invalid symbol name offset")
+                      if names.startswith(b"_shiorikrkr_", index):
+                          missing.discard(names[index:names.index(b"\0", index)].decode())
+              require(not missing, f"Missing exports {sorted(missing)}")
+              for marker in (b"KIRIMOTION_TEXT length-detail", b"zero-even=", b"zero-odd="):
+                  require(marker in data, f"Missing marker {marker!r}")
+              return {"zip_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                      "binary_sha256": hashlib.sha256(data).hexdigest(),
+                      "zip_bytes": path.stat().st_size, "binary_bytes": len(data),
+                      "target": "arm64 iPhoneOS", **build, "dependencies": libs,
+                      "required_exports": len(expected), "diagnostic_markers": 3}
+          
+          
+          if __name__ == "__main__":
+              print(json.dumps(verify(Path(sys.argv[1])), indent=2))
+          PY
   validate:
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26-intel
