@@ -29,6 +29,18 @@ def patch(source):
         result = result.replace("#include <cassert>", "#include <cassert>\n#include <limits>", 1)
     return result
 
+def patch_startup(source):
+    # TVPExecuteStorage probes bytecode and opens text only on a miss.
+    # A speculative text open here can reject valid binary startup scripts.
+    probe = """            iTJSTextReadStream *stream = TVPCreateTextStreamForRead(place, "");
+            stream->Destruct();
+"""
+    dispatch = "            TVPExecuteStorage(TVPStartupScriptName);"
+    if source.count(probe + dispatch) != 1:
+        raise ValueError("Unexpected startup dispatch")
+    return source.replace(probe + dispatch, dispatch, 1)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
@@ -36,5 +48,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     path = args.root / "cpp/core/tjs2/tjs.cpp"
     result = patch(path.read_text())
+    startup = args.root / "cpp/core/base/ScriptMgnIntf.cpp"
+    startup_result = patch_startup(startup.read_text())
     if not args.check:
         path.write_text(result)
+        startup.write_text(startup_result)
