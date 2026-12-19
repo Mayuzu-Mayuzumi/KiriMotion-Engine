@@ -105,10 +105,12 @@ Bytes entry(unsigned info_length=22, unsigned name_count=3, bool short_segment=f
     Bytes sub=chunk("info",info); append(sub,chunk("segm",seg)); append(sub,chunk("adlr",hash));
     return chunk("File",sub);
 }
-tTJSBinaryStream* archive(const Bytes& index,bool compressed=false,bool continues=false) {
+tTJSBinaryStream* archive(const Bytes& index,bool compressed=false,bool continues=false,
+                          const Bytes& payload=Bytes(7)) {
     auto* st=new tTJSBinaryStream;
     st->bytes.resize(11,0); // signature recognition is not under test
-    le(st->bytes,26,8); st->bytes.resize(26,0);
+    le(st->bytes,19 + payload.size(),8);
+    append(st->bytes,payload);
     st->bytes.push_back(static_cast<uint8_t>((compressed?1:0)|(continues?128:0)));
     if(compressed) {
         unsigned long n=compressBound(index.size());
@@ -126,6 +128,69 @@ void good(bool compressed) {
     assert(item.Name.value==u"a.t" && item.OrgSize==7 && item.FileHash==123);
     assert(item.Segments.size()==1 && item.Segments[0].Start==19 && item.Segments[0].OrgSize==7);
 }
+void checkStartupIndex(bool compressed) {
+    const std::u16string name = u"startup.tjs";
+    Bytes expected(1300);
+    for(size_t i = 0; i < expected.size(); ++i) expected[i] = 'A' + i % 23;
+    Bytes payload, segments;
+    size_t logical = 0;
+    size_t stored = 0;
+    for(size_t length : {37, 1, 1262}) {
+        const bool packed = length != 1;
+        Bytes part(expected.begin() + logical, expected.begin() + logical + length);
+        if(packed) {
+            unsigned long size = compressBound(length);
+            part.resize(size);
+            assert(compress2(part.data(), &size, expected.data() + logical, length, 1) == Z_OK);
+            part.resize(size);
+        }
+        payload.insert(payload.end(), 5, 0xff);
+        le(segments, packed, 4);
+        le(segments, 19 + payload.size(), 8);
+        le(segments, length, 8);
+        le(segments, part.size(), 8);
+        append(payload, part);
+        logical += length;
+        stored += part.size();
+    }
+    Bytes info, hash;
+    le(info, 0, 4);
+    le(info, expected.size(), 8);
+    le(info, stored, 8);
+    le(info, name.size(), 2);
+    for(auto ch : name) le(info, ch, 2);
+    le(hash, adler32(1, expected.data(), expected.size()), 4);
+    Bytes sub = chunk("info", info);
+    append(sub, chunk("segm", segments));
+    append(sub, chunk("adlr", hash));
+    auto* stream = archive(chunk("File", sub), compressed, false, payload);
+    const Bytes bytes = stream->bytes; // Init owns and deletes the stream.
+    tTVPXP3Archive parsed;
+    parsed.Init(stream, 0, false);
+    assert(parsed.ItemVector.size() == 1);
+    const auto& item = parsed.ItemVector.front();
+    assert(item.Name.value == name && item.OrgSize == expected.size());
+    assert(item.ArcSize == stored && item.Segments.size() == 3);
+    Bytes result;
+    for(const auto& segment : item.Segments) {
+        assert(segment.Offset == result.size());
+        assert(segment.Start <= bytes.size() && segment.ArcSize <= bytes.size() - segment.Start);
+        const auto* data = bytes.data() + segment.Start;
+        if(segment.IsCompressed) {
+            unsigned long size = segment.OrgSize;
+            Bytes output(size);
+            assert(uncompress(output.data(), &size, data, segment.ArcSize) == Z_OK);
+            assert(size == segment.OrgSize);
+            append(result, output);
+        } else {
+            assert(segment.ArcSize == segment.OrgSize);
+            result.insert(result.end(), data, data + segment.ArcSize);
+        }
+    }
+    assert(result == expected);
+    assert(adler32(1, result.data(), result.size()) == item.FileHash);
+}
+
 void good_continuation() {
     auto* st=archive(entry(),false,true);
     const auto idx=entry();
@@ -143,6 +208,8 @@ void bad(const Bytes& b,bool continues=false) {
     throw std::logic_error("malformed index accepted");
 }
 int main() {
+    checkStartupIndex(false);
+    checkStartupIndex(true);
     good(false); good(true); good_continuation();
     bad({'F','i','l'}); // partial header
     bad(chunk("File",{},100)); // child extends past parent
@@ -153,5 +220,5 @@ int main() {
     bad(entry(22,3,true)); // incomplete segment record
     bad(entry(22,3,false,true)); // short hash
     bad(entry(),true); // missing continuation pointer
-    std::cout<<"PASS: 3 valid index variants; 9 malformed-index rejections\n";
+    std::cout<<"PASS: 5 valid index variants; 9 malformed-index rejections\n";
 }
