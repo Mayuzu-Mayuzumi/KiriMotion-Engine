@@ -195,6 +195,87 @@ void checkStartupIndex(bool compressed) {
     assert(adler32(1, result.data(), result.size()) == item.FileHash);
 }
 
+Bytes makeEntry(Bytes& payload, const std::u16string& name, const Bytes& expected) {
+    Bytes segments;
+    size_t logical = 0;
+    size_t stored = 0;
+    for(size_t length : std::vector<size_t>{37, 1, expected.size()-38}) {
+        const bool packed = length != 1;
+        Bytes part(expected.begin() + logical, expected.begin() + logical + length);
+        if(packed) {
+            unsigned long size = compressBound(length);
+            part.resize(size);
+            assert(compress2(part.data(), &size, expected.data() + logical, length, 1) == Z_OK);
+            part.resize(size);
+        }
+        payload.insert(payload.end(), 5, 0xff);
+        le(segments, packed, 4);
+        le(segments, 19 + payload.size(), 8);
+        le(segments, length, 8);
+        le(segments, part.size(), 8);
+        append(payload, part);
+        logical += length;
+        stored += part.size();
+    }
+    Bytes info, hash;
+    le(info, 0, 4);
+    le(info, expected.size(), 8);
+    le(info, stored, 8);
+    le(info, name.size(), 2);
+    for(auto ch : name) le(info, ch, 2);
+    le(hash, adler32(1, expected.data(), expected.size()), 4);
+    Bytes sub = chunk("info", info);
+    append(sub, chunk("segm", segments));
+    append(sub, chunk("adlr", hash));
+    return chunk("File", sub);
+}
+
+void checkPairedIndex(bool compressed) {
+    Bytes index, payload;
+    const std::u16string names[] = {u"startup.tjs",u"system/initialize.tjs"};
+    Bytes expected[] = {Bytes(1300, 'A'), Bytes(27180, 'B')};
+    for (auto& data : expected)
+        for (size_t j=0; j<data.size(); ++j) data[j] += j%26;
+    append(index,makeEntry(payload,names[1],expected[1]));
+    for (int i=0;i<3218;++i) {
+        auto n=std::to_string(i);
+        append(index,makeEntry(payload,u"file/"+std::u16string(n.begin(),n.end()),Bytes(42, i%251)));
+    }
+    append(index,makeEntry(payload,names[0],expected[0]));
+    auto* stream=archive(index,compressed,false,payload);
+    reader::tTJSBinaryStream file;
+    file.bytes=stream->bytes;
+    tTVPXP3Archive parsed;
+    parsed.Init(stream,0,false);
+    assert(parsed.Count==3220 && parsed.ItemVector.size()==3220);
+    for(int i: {0,1,0}) {
+        auto it=std::find_if(parsed.ItemVector.begin(),parsed.ItemVector.end(),
+            [&](const auto& item){return item.Name.value==names[i];});
+        assert(it!=parsed.ItemVector.end());
+        const auto& item=*it;
+        assert(item.OrgSize==expected[i].size() && item.Segments.size()==3);
+        reader::tTVPXP3Archive owner;
+        owner.entry = i ? "system/initialize.tjs" : "startup.tjs";
+        owner.checksum = item.FileHash;
+        std::vector<reader::tTVPXP3ArchiveSegment> segmentsForRead;
+        for(const auto& segment : item.Segments) {
+            segmentsForRead.push_back({segment.IsCompressed, segment.Start, segment.Offset,
+                                       segment.OrgSize, segment.ArcSize});
+        }
+        reader::tTVPXP3ArchiveStream input(&owner, int(it-parsed.ItemVector.begin()), &segmentsForRead, &file, item.OrgSize);
+        Bytes result(item.OrgSize);
+        assert(input.Read(result.data(),12)==12);
+        assert(input.Seek(0,reader::TJS_BS_SEEK_SET)==0);
+        reader::spdlog::reports.clear();
+        assert(input.Read(result.data(), result.size()) == result.size());
+        assert(result == expected[i]);
+        assert(reader::spdlog::reports == std::vector<std::string>{"match"});
+        assert(adler32(1, result.data(), result.size()) == item.FileHash);
+    }
+    std::cout<<"PASS: 3220 entries, startup/init/startup, compressed index="<<compressed<<"\n";
+
+}
+
 void good_continuation() {
     auto* st=archive(entry(),false,true);
     const auto idx=entry();
@@ -212,6 +293,8 @@ void bad(const Bytes& b,bool continues=false) {
     throw std::logic_error("malformed index accepted");
 }
 int main() {
+    checkPairedIndex(false);
+    checkPairedIndex(true);
     checkStartupIndex(false);
     checkStartupIndex(true);
     good(false); good(true); good_continuation();
