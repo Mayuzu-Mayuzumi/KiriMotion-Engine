@@ -24,6 +24,14 @@ init = section("void tTVPXP3Archive::Init(", "tTVPXP3Archive::tTVPXP3Archive(")
 helpers = section("bool tTVPXP3Archive::FindChunk(", "#define TVP_SEGCACHE_ONE_LIMIT")
 harness = Path(__file__).with_name("test_standard_xp3_index.cpp").read_text()
 harness = harness.replace("// @UPSTREAM_INIT@", init).replace("// @UPSTREAM_HELPERS@", helpers)
+segment = section("class tTVPSegmentData {", "typedef tTJSRefHolder<tTVPSegmentData>")
+stream = section("tTVPXP3ArchiveStream::tTVPXP3ArchiveStream(", "tjs_uint tTVPXP3ArchiveStream::Write(")
+stream_harness = Path(__file__).with_name("test_standard_xp3_stream.cpp").read_text()
+# Keep the two harnesses' platform stubs separate. Both use the same headers.
+start = stream_harness.index("using tjs_uint =")
+end = stream_harness.index("// @UPSTREAM_STREAM@")
+support = stream_harness[start:end].replace("// @UPSTREAM_SEGMENT@", segment)
+harness = harness.replace("// @STREAM_READER@", support + stream)
 license_header = source[:source.index('#include "tjsCommHead.h"')]
 with tempfile.TemporaryDirectory() as td:
     cpp = Path(td) / "index.cpp"
