@@ -2,13 +2,75 @@ name: Engine artifact release preflight
 on:
   workflow_dispatch:
   push:
+    branches: [next/verify-startup-abi]
     paths:
       - '.github/workflows/artifact-preflight.yml'
 permissions:
   contents: read
   actions: read
 jobs:
+  verify-startup:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: Verify startup engine ZIP and bridge exports
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17314857397/zip" > engine.zip
+          echo '59532cc988bd7498673dd1722046f9124e9ecb0ffbc9ba09d39319a77a98365b  engine.zip' | shasum -a 256 -c -
+          unzip -t engine.zip
+          unzip -q engine.zip -d engine
+          BIN="$(find engine -type f -name ShioriKrkr -print -quit)"
+          lipo "$BIN" -verify_arch arm64
+          xcrun vtool -show-build "$BIN" | grep -E 'platform IOS    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - name: Download pinned engine and E-mote archives
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 -o engine.zip https://nightly.link/Mayuzu-Mayuzumi/KiriMotion-Engine/actions/artifacts/17011257160.zip
+          echo '5df7d793162be5646a3343e017425270836f9c87c8c57ea44e43336bc02868a3  engine.zip' | shasum -a 256 -c -
+          curl -fL --retry 2 -o emote.zip https://nightly.link/Mayuzu-Mayuzumi/KiriMotion-Engine/actions/artifacts/16943482386.zip
+          echo '247ecd90c5404706c2283e5c8fcea9f22b3bbcd261e2a3cb6a24e73259e834d4  emote.zip' | shasum -a 256 -c -
+          unzip -t engine.zip
+          unzip -t emote.zip
+          unzip -q engine.zip -d engine
+          unzip -q emote.zip -d emote
+      - name: Verify framework ABI and packaging
+        run: |
+          set -euo pipefail
+          BIN="$(find engine -type f -name ShioriKrkr -print -quit)"
+          EMOTE="$(find emote -type f -name KiriMotionEmote -print -quit)"
+          test -s "$BIN"
+          test -s "$EMOTE"
+          echo "4fa0254f3db70dfeb12a39b6f6eaf158968662925cbf7b650314448abafde01f  $BIN" | shasum -a 256 -c -
+          for B in "$BIN" "$EMOTE"; do
+            lipo "$B" -verify_arch arm64
+            xcrun vtool -show-build "$B" | tee platform.txt
+            grep -Eq 'platform IOS$' platform.txt
+            plutil -lint "$(dirname "$B")/Info.plist"
+            otool -L "$B"
+          done
+          nm -gU "$BIN" > engine-symbols.txt
+          for S in start tick frame pointer stop eval; do
+            grep -E "[[:space:]]_shiorikrkr_${S}$" engine-symbols.txt
+          done
+          nm -gU "$EMOTE" > emote-symbols.txt
+          grep -E '[[:space:]]_shiorikrkr_emote_harness_table$' emote-symbols.txt
+          for L in KiriKit-LICENSE.txt CatSystemKit-LICENSE.txt; do
+            test -n "$(find emote -type f -name "$L" -print -quit)"
+          done
+          echo 'Pinned archive hashes, device ARM64, exported bridge symbols and framework metadata verified. No device runtime test.' >> "$GITHUB_STEP_SUMMARY"
+
+          shasum -a 256 "$BIN"
+          nm -gU "$BIN" > exports.txt
+          for S in start tick stop frame take_view canvas_size pointer touch wheel key eval capture cursor; do
+            grep -E "[[:space:]]_shiorikrkr_${S}$" exports.txt
+          done
   validate:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
