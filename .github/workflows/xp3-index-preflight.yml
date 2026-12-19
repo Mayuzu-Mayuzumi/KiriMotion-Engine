@@ -1,7 +1,7 @@
 name: Standard XP3 index preflight
 on:
   push:
-    branches: ['next/v0.4.1-xp3-preflight']
+    branches: ['next/v0.4.1-xp3-preflight', 'next/xp3-paired-stream']
     paths:
       - 'scripts/fix_standard_xp3_index.py'
       - 'scripts/test_standard_xp3_index.py'
