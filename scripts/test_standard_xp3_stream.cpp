@@ -2,6 +2,7 @@
 // Test harness for the pinned upstream XP3 stream, synthetic unprotected data.
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -22,9 +23,15 @@ constexpr int TJS_BS_SEEK_SET = 0, TJS_BS_SEEK_CUR = 1, TJS_BS_SEEK_END = 2;
 [[noreturn]] void TVPThrowExceptionMessage(int) { throw std::runtime_error("zlib error"); }
 struct tTJSBinaryStream {
     std::vector<uint8_t> bytes;
+    std::FILE* disk = nullptr; // borrowed, optional synthetic backing file
     size_t pos = 0;
-    void SetPosition(size_t p) { assert(p <= bytes.size()); pos = p; }
+    void SetPosition(size_t p) {
+        if (disk) { assert(std::fseek(disk, p, SEEK_SET) == 0); return; }
+        assert(p <= bytes.size());
+        pos = p;
+    }
     tjs_uint Read(void* dst, tjs_uint count) {
+        if (disk) return std::fread(dst, 1, count, disk);
         size_t n = std::min<size_t>(count, bytes.size() - pos);
         if(n) std::memcpy(dst, bytes.data() + pos, n);
         pos += n;
