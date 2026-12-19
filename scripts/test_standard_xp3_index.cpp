@@ -2,6 +2,8 @@
 // Synthetic index harness; no game files or extraction filters are used.
 #include <algorithm>
 #include <cassert>
+#include <cstdio>
+#include <memory>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -46,12 +48,18 @@ ttstr TVPStringFromBMPUnicode(const uint16_t* p, int len) {
 }
 struct tTJSBinaryStream {
     std::vector<uint8_t> bytes;
+    std::FILE* disk = nullptr; // borrowed from the test
     size_t pos=0;
     void SetPosition(uint64_t p) {
+        if (disk) { assert(std::fseek(disk, p, SEEK_SET) == 0); return; }
         if(p>bytes.size()) TVPThrowExceptionMessage(TVPReadError);
         pos=static_cast<size_t>(p);
     }
     void ReadBuffer(void* dst, size_t count) {
+        if (disk) {
+            if (std::fread(dst, 1, count, disk) != count) TVPThrowExceptionMessage(TVPReadError);
+            return;
+        }
         if(count>bytes.size()-pos) TVPThrowExceptionMessage(TVPReadError);
         if(count) std::memcpy(dst,bytes.data()+pos,count);
         pos+=count;
@@ -94,8 +102,8 @@ void le(Bytes& b,uint64_t n,unsigned width) {
 Bytes chunk(const char* tag,const Bytes& payload,uint64_t override_size=UINT64_MAX) {
     Bytes b(tag,tag+4); le(b,override_size==UINT64_MAX?payload.size():override_size,8); append(b,payload); return b;
 }
-Bytes entry(unsigned info_length=22, unsigned name_count=3, bool short_segment=false, bool short_hash=false) {
-    Bytes info; le(info,0,4); le(info,7,8); le(info,7,8); le(info,name_count,2);
+Bytes entry(unsigned info_length=22, unsigned name_count=3, bool short_segment=false, bool short_hash=false, uint32_t flags=0) {
+    Bytes info; le(info,flags,4); le(info,7,8); le(info,7,8); le(info,name_count,2);
     if(info_length==22) {
         for(char16_t ch:std::u16string(u"a.t")) le(info,ch,2);
     } else info.resize(info_length);
@@ -230,7 +238,7 @@ Bytes makeEntry(Bytes& payload, const std::u16string& name, const Bytes& expecte
     return chunk("File", sub);
 }
 
-void checkPairedIndex(bool compressed) {
+void checkPairedIndex(bool compressed, bool useDisk) {
     Bytes index, payload;
     const std::u16string names[] = {u"startup.tjs",u"system/initialize.tjs"};
     Bytes expected[] = {Bytes(1300, 'A'), Bytes(27180, 'B')};
@@ -244,7 +252,20 @@ void checkPairedIndex(bool compressed) {
     append(index,makeEntry(payload,names[0],expected[0]));
     auto* stream=archive(index,compressed,false,payload);
     reader::tTJSBinaryStream file;
-    file.bytes=stream->bytes;
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> backing(
+        useDisk ? std::tmpfile() : nullptr, &std::fclose);
+    if (useDisk) {
+        assert(backing);
+        auto* fp = backing.get();
+        const auto& bytes = stream->bytes;
+        assert(std::fwrite(bytes.data(), 1, bytes.size(), fp) == bytes.size());
+        assert(std::fflush(fp) == 0);
+        std::rewind(fp);
+        stream->disk = file.disk = fp;
+        stream->bytes.clear();
+    } else {
+        file.bytes=stream->bytes;
+    }
     tTVPXP3Archive parsed;
     parsed.Init(stream,0,false);
     assert(parsed.Count==3220 && parsed.ItemVector.size()==3220);
@@ -272,7 +293,7 @@ void checkPairedIndex(bool compressed) {
         assert(reader::spdlog::reports == std::vector<std::string>{"match"});
         assert(adler32(1, result.data(), result.size()) == item.FileHash);
     }
-    std::cout<<"PASS: 3220 entries, startup/init/startup, compressed index="<<compressed<<"\n";
+    std::cout<<"PASS: 3220 entries, startup/init/startup, compressed index="<<compressed<<", disk="<<useDisk<<"\n";
 
 }
 
@@ -292,9 +313,27 @@ void bad(const Bytes& b,bool continues=false) {
     catch(const std::runtime_error& e) { assert(std::string(e.what())=="1"); return; }
     throw std::logic_error("malformed index accepted");
 }
+// Synthetic flag only. Exercise the parser with the harness rejection policy.
+void checkDeniedEntry(bool compressed) {
+    tTVPXP3Archive parsed;
+    auto index = entry(22, 3, false, false, TVP_XP3_FILE_PROTECTED);
+    try {
+        parsed.Init(archive(index, compressed), 0, false);
+    } catch (const std::runtime_error& error) {
+        assert(std::string(error.what()) == std::to_string(TVPSpecifiedStorageHadBeenProtected));
+        assert(parsed.ItemVector.empty());
+        return;
+    }
+    throw std::logic_error("restricted entry accepted");
+}
 int main() {
-    checkPairedIndex(false);
-    checkPairedIndex(true);
+    checkDeniedEntry(false);
+    checkDeniedEntry(true);
+    std::cout << "PASS: policy rejected flagged entries in both index formats\n";
+    for(bool disk : {false, true}) {
+        checkPairedIndex(false, disk);
+        checkPairedIndex(true, disk);
+    }
     checkStartupIndex(false);
     checkStartupIndex(true);
     good(false); good(true); good_continuation();
