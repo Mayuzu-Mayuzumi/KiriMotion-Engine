@@ -1,7 +1,7 @@
 name: Standard XP3 index preflight
 on:
   push:
-    branches: ['next/v0.4.1-xp3-preflight', 'next/xp3-paired-stream']
+    branches: ['next/v0.4.1-xp3-preflight', 'next/xp3-paired-stream', 'next/xp3-file-stream']
     paths:
       - 'scripts/fix_standard_xp3_index.py'
       - 'scripts/test_standard_xp3_index.py'
@@ -33,4 +33,4 @@ jobs:
           python3 scripts/test_standard_xp3_index.py cpp/core/base/XP3Archive.cpp
           python3 scripts/fix_standard_xp3_index.py . --check
       - name: Record scope
-        run: echo 'Synthetic raw, zlib and continued standard indices; malformed chunk bounds. No header, live filesystem, SHIORIKRKR-specific branches, protected input or iOS runtime validation.' >> "$GITHUB_STEP_SUMMARY"
+        run: echo 'Synthetic memory and temporary file reads, denied flag cases, raw, zlib and continued standard indices; malformed chunk bounds. No header, production filesystem, SHIORIKRKR-specific branches, protected input or iOS runtime validation.' >> "$GITHUB_STEP_SUMMARY"
