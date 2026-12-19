@@ -43,7 +43,10 @@ struct EntryName : std::string {
     using std::string::string;
     size_t GetLen() const { return size(); }
 };
+// Shiori also queries member flags. Generated members have no flags.
+[[maybe_unused]] constexpr bool TVPXP3FilterOnlyFlaggedMembers = true;
 struct tTVPXP3Archive {
+    unsigned GetInfoFlags(int) const { return 0; }
     unsigned checksum = 0;
     EntryName entry = "sample.TjS";
     void AddRef() {}
