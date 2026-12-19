@@ -1,7 +1,22 @@
 import unittest
-from fix_standard_bytecode_stream import patch
+from fix_standard_bytecode_stream import patch, patch_startup
 
 class TestPatch(unittest.TestCase):
+    def test_startup_dispatch(self):
+        import os
+        from pathlib import Path
+        source = (Path(os.environ["KRKR_ROOT"]) / "cpp/core/base/ScriptMgnIntf.cpp").read_text()
+        out = patch_startup(source)
+        start = out.index("void TVPExecuteStartupScript()")
+        dispatch = out.index("TVPExecuteStorage(TVPStartupScriptName);", start)
+        self.assertNotIn("TVPCreateTextStreamForRead", out[start:dispatch])
+        self.assertEqual(out[dispatch:], source[source.index("TVPExecuteStorage(TVPStartupScriptName);", start):])
+        loader = out.index("void TVPExecuteStorage(const ttstr &name, iTJSDispatch2 *context")
+        self.assertLess(out.index("TVPScriptEngine->LoadByteCode(", loader),
+                        out.index("TVPCreateTextStreamForRead(", loader))
+        with self.assertRaises(ValueError):
+            patch_startup(out)
+
     def test_pinned_source(self):
         from pathlib import Path
         import os
