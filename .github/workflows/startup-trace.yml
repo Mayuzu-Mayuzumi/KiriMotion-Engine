@@ -1,0 +1,29 @@
+name: Startup diagnostic component preflight
+on:
+  push:
+    branches: ['next/startup-trace-v1']
+    paths: ['trace/**', '.github/workflows/startup-trace.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-trace:
+    runs-on: macos-15
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test structured errors, rotation and privacy
+        working-directory: trace
+        run: |
+          set -eu
+          clang -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -fsanitize=undefined -ISources tests/startup_trace.c -o trace-test
+          ./trace-test
+          swiftc Sources/StartupJournal.swift tests/StartupJournalTest.swift -o journal-test
+          ./journal-test
+      - name: Compile diagnostic components for iOS ARM64
+        working-directory: trace
+        run: |
+          set -eu
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$SDK" -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -ISources -c tests/startup_trace.c -o trace.o
+          xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$SDK" -c Sources/StartupJournal.swift -o journal.o
