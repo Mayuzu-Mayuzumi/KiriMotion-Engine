@@ -128,10 +128,15 @@ void good(bool compressed) {
     assert(item.Name.value==u"a.t" && item.OrgSize==7 && item.FileHash==123);
     assert(item.Segments.size()==1 && item.Segments[0].Start==19 && item.Segments[0].OrgSize==7);
 }
+namespace reader {
+// @STREAM_READER@
+}
+
 void checkStartupIndex(bool compressed) {
     const std::u16string name = u"startup.tjs";
-    Bytes expected(1300);
-    for(size_t i = 0; i < expected.size(); ++i) expected[i] = 'A' + i % 23;
+    const std::string script = "Debug.message(\"KM_INDEX_STREAM_READY\");\n";
+    Bytes expected(script.begin(), script.end());
+    expected.resize(1300, ' ');
     Bytes payload, segments;
     size_t logical = 0;
     size_t stored = 0;
@@ -171,23 +176,22 @@ void checkStartupIndex(bool compressed) {
     const auto& item = parsed.ItemVector.front();
     assert(item.Name.value == name && item.OrgSize == expected.size());
     assert(item.ArcSize == stored && item.Segments.size() == 3);
-    Bytes result;
+    reader::tTJSBinaryStream file;
+    file.bytes = bytes;
+    reader::tTVPXP3Archive owner;
+    owner.entry = "startup.tjs";
+    owner.checksum = item.FileHash;
+    std::vector<reader::tTVPXP3ArchiveSegment> segmentsForRead;
     for(const auto& segment : item.Segments) {
-        assert(segment.Offset == result.size());
-        assert(segment.Start <= bytes.size() && segment.ArcSize <= bytes.size() - segment.Start);
-        const auto* data = bytes.data() + segment.Start;
-        if(segment.IsCompressed) {
-            unsigned long size = segment.OrgSize;
-            Bytes output(size);
-            assert(uncompress(output.data(), &size, data, segment.ArcSize) == Z_OK);
-            assert(size == segment.OrgSize);
-            append(result, output);
-        } else {
-            assert(segment.ArcSize == segment.OrgSize);
-            result.insert(result.end(), data, data + segment.ArcSize);
-        }
+        segmentsForRead.push_back({segment.IsCompressed, segment.Start, segment.Offset,
+                                   segment.OrgSize, segment.ArcSize});
     }
+    reader::tTVPXP3ArchiveStream input(&owner, 0, &segmentsForRead, &file, item.OrgSize);
+    Bytes result(item.OrgSize);
+    reader::spdlog::reports.clear();
+    assert(input.Read(result.data(), result.size()) == result.size());
     assert(result == expected);
+    assert(reader::spdlog::reports == std::vector<std::string>{"match"});
     assert(adler32(1, result.data(), result.size()) == item.FileHash);
 }
 
