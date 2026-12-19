@@ -90,13 +90,14 @@ public:
 };
 // @UPSTREAM_STREAM@
 
-void exercise(std::vector<bool> formats, size_t chunk_size) {
+void exercise(std::vector<bool> formats, std::vector<size_t> sizes) {
+    assert(sizes.size() == formats.size());
     tTJSBinaryStream file;
     tTVPXP3Archive owner;
     std::vector<tTVPXP3ArchiveSegment> segments;
     std::vector<uint8_t> expected;
     for(size_t i = 0; i < formats.size(); ++i) {
-        std::vector<uint8_t> chunk(chunk_size);
+        std::vector<uint8_t> chunk(sizes[i]);
         for(size_t j = 0; j < chunk.size(); ++j) chunk[j] = static_cast<uint8_t>((i * 71 + j * 13) % 253);
         std::vector<uint8_t> payload = chunk;
         if(formats[i]) {
@@ -135,7 +136,19 @@ void exercise(std::vector<bool> formats, size_t chunk_size) {
     reread(expected.size(), "unavailable");
     owner.entry = "image.png";
     reread(expected.size(), "");
+    // Seek directly to each logical boundary after reading to EOF. Read one
+    // byte on either side, including across adjacent one-byte segments.
+    for(size_t i = 1; i < segments.size(); ++i) {
+        const size_t boundary = segments[i].Offset;
+        assert(stream.Seek(boundary, TJS_BS_SEEK_SET) == boundary);
+        assert(stream.Read(actual.data(), 1) == 1);
+        assert(actual.front() == expected[boundary]);
+        assert(stream.Seek(boundary - 1, TJS_BS_SEEK_SET) == boundary - 1);
+        assert(stream.Read(actual.data(), 2) == 2);
+        assert(std::equal(actual.begin(), actual.begin() + 2, expected.begin() + boundary - 1));
+    }
     if(formats.size() == 1) return;
+    const size_t chunk_size = sizes.front();
     // Backward seek, boundary crossing, and return to the same segment.
     assert(stream.Seek(chunk_size - 2, TJS_BS_SEEK_SET) == chunk_size - 2);
     assert(stream.Read(actual.data(), 7) == 7);
@@ -152,7 +165,7 @@ void exercise(std::vector<bool> formats, size_t chunk_size) {
         assert(n && std::equal(actual.begin(), actual.begin()+n, expected.begin()+p));
         p += n;
     }
-    std::cout << "PASS: " << formats.size() << " segments, " << chunk_size << " bytes each\n";
+    std::cout << "PASS: " << formats.size() << " segments, " << expected.size() << " total bytes\n";
 }
 void checkShortCompressedRead() {
     tTJSBinaryStream file;
@@ -172,11 +185,12 @@ void checkShortCompressedRead() {
 
 int main() {
     checkShortCompressedRead();
-    exercise({true}, 256);
-    exercise({false}, 4096);
-    exercise({false,false,false}, 41);
-    exercise({true,true,true}, 53);
-    exercise({false,true,false,true}, 61);
-    exercise({true,false,true}, 67);
-    exercise({true,false}, 1024*1024 + 19);
+    exercise({true}, {256});
+    exercise({false}, {4096});
+    exercise({false,false,false}, {41, 41, 41});
+    exercise({true,true,true}, {53, 53, 53});
+    exercise({false,true,false,true}, {61, 61, 61, 61});
+    exercise({true,false,true}, {67, 67, 67});
+    exercise({true,false}, {1024*1024 + 19, 1024*1024 + 19});
+    exercise({true, false, true, false, true}, {37, 1, 1, 513, 19});
 }
