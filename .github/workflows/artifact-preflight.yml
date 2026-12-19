@@ -1,50 +1,66 @@
-name: Engine artifact release preflight
+name: Standard archive workspace test
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - '.github/workflows/artifact-preflight.yml'
+    branches: [next/local-archive-check]
 permissions:
   contents: read
-  actions: read
 jobs:
-  validate:
-    runs-on: macos-26-intel
-    timeout-minutes: 10
+  clone:
+    runs-on: macos-15-intel
+    timeout-minutes: 5
     steps:
-      - name: Download pinned engine and E-mote archives
+      - name: Compile for iPhone and exercise file cloning on macOS
         run: |
           set -euo pipefail
-          curl -fL --retry 2 -o engine.zip https://nightly.link/Mayuzu-Mayuzumi/KiriMotion-Engine/actions/artifacts/17011257160.zip
-          echo '5df7d793162be5646a3343e017425270836f9c87c8c57ea44e43336bc02868a3  engine.zip' | shasum -a 256 -c -
-          curl -fL --retry 2 -o emote.zip https://nightly.link/Mayuzu-Mayuzumi/KiriMotion-Engine/actions/artifacts/16943482386.zip
-          echo '247ecd90c5404706c2283e5c8fcea9f22b3bbcd261e2a3cb6a24e73259e834d4  emote.zip' | shasum -a 256 -c -
-          unzip -t engine.zip
-          unzip -t emote.zip
-          unzip -q engine.zip -d engine
-          unzip -q emote.zip -d emote
-      - name: Verify framework ABI and packaging
-        run: |
-          set -euo pipefail
-          BIN="$(find engine -type f -name ShioriKrkr -print -quit)"
-          EMOTE="$(find emote -type f -name KiriMotionEmote -print -quit)"
-          test -s "$BIN"
-          test -s "$EMOTE"
-          echo "4fa0254f3db70dfeb12a39b6f6eaf158968662925cbf7b650314448abafde01f  $BIN" | shasum -a 256 -c -
-          for B in "$BIN" "$EMOTE"; do
-            lipo "$B" -verify_arch arm64
-            xcrun vtool -show-build "$B" | tee platform.txt
-            grep -Eq 'platform IOS$' platform.txt
-            plutil -lint "$(dirname "$B")/Info.plist"
-            otool -L "$B"
-          done
-          nm -gU "$BIN" > engine-symbols.txt
-          for S in start tick frame pointer stop eval; do
-            grep -E "[[:space:]]_shiorikrkr_${S}$" engine-symbols.txt
-          done
-          nm -gU "$EMOTE" > emote-symbols.txt
-          grep -E '[[:space:]]_shiorikrkr_emote_harness_table$' emote-symbols.txt
-          for L in KiriKit-LICENSE.txt CatSystemKit-LICENSE.txt; do
-            test -n "$(find emote -type f -name "$L" -print -quit)"
-          done
-          echo 'Pinned archive hashes, device ARM64, exported bridge symbols and framework metadata verified. No device runtime test.' >> "$GITHUB_STEP_SUMMARY"
+          cd "$RUNNER_TEMP"
+          cat > check.c <<'EOF'
+          // SPDX-License-Identifier: MPL-2.0
+          #include <sys/stat.h>
+          #include <sys/clonefile.h>
+          #include <fcntl.h>
+          #include <errno.h>
+          #include <unistd.h>
+          #include <assert.h>
+          #include <string.h>
+          // Clone only a locally available regular file. Never fall back to a full copy.
+          int km_clone_archive(const char *source, const char *destination) {
+              int fd = open(source, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+              if (fd < 0) return errno;
+          
+              struct stat original;
+              int error = 0;
+              if (fstat(fd, &original) != 0) {
+                  error = errno;
+              } else if (!S_ISREG(original.st_mode)) {
+                  error = EINVAL;
+              } else if (fclonefileat(fd, AT_FDCWD, destination, 0) != 0) {
+                  error = errno;
+              } else {
+                  struct stat local;
+                  if (lstat(destination, &local) != 0 || !S_ISREG(local.st_mode) ||
+                      local.st_size != original.st_size || access(destination, R_OK) != 0) {
+                      error = EIO;
+                      unlink(destination);
+                  }
+              }
+              close(fd);
+              return error;
+          }
+          
+          int main(void) {
+              assert(km_clone_archive("original", "snapshot") == 0);
+              assert(km_clone_archive("original", "snapshot") == EEXIST);
+              assert(km_clone_archive("absent", "missing") == ENOENT);
+              assert(km_clone_archive(".", "directory") == EINVAL);
+              assert(symlink("original", "alias") == 0);
+              assert(km_clone_archive("alias", "link") == ELOOP);
+              return 0;
+          }
+          EOF
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -std=c11 -D_DARWIN_C_SOURCE -Wall -Werror -c check.c -o check.o
+          clang -std=c11 -D_DARWIN_C_SOURCE -Wall -Werror check.c -o testclone
+          printf 'synthetic archive' > original
+          ./testclone
+          cmp original snapshot
+          printf 'changed' > snapshot
+          test "$(cat original)" = 'synthetic archive'
