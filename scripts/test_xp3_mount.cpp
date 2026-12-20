@@ -36,9 +36,7 @@ template<typename... A> ttstr TVPFormatMessage(A&&...) { return ttstr(); }
 template<typename... A> [[noreturn]] void TVPThrowExceptionMessage(A&&...) {
     throw std::runtime_error("Native storage error");
 }
-#ifdef SHIORIKRKR
-bool TVPShioriAutoPathsFindByHash = false;
-#endif
+#include "test_storage_host.h"
 #include "archive_bases.inc"
 #include "XP3Archive.cpp"
 #include "generated_mounts.inc"
@@ -47,10 +45,6 @@ namespace {
 using Stream = std::unique_ptr<tTJSBinaryStream>;
 struct Release { void operator()(tTVPArchive* p) const { p->Release(); } };
 using Mount = std::unique_ptr<tTVPArchive,Release>;
-using Bytes = std::vector<uint8_t>;
-unsigned pathReads = 0;
-const Bytes* backing = nullptr;
-const ttstr path(u"test/data.xp3");
 Bytes read(tTVPArchive& archive, const std::u16string& name) {
     ttstr key(name.c_str());
     tTVPArchive::NormalizeInArchiveStorageName(key);
@@ -62,25 +56,9 @@ Bytes read(tTVPArchive& archive, const std::u16string& name) {
 }
 }
 
-tTJSBinaryStream* TVPCreateStream(const ttstr& name, tjs_uint32 flags) {
-    ++pathReads;
-    if (!backing || flags != 0 || name != path)
-        throw std::runtime_error("Unexpected path reopen");
-    return new tTVPMemoryStream(backing->data(),backing->size());
-}
-
-// Fixture-only platform bindings for the pinned TVPExecuteStorage.
-// The actual VM probes bytecode using an XP3 member stream. Only the test
-// host's ASCII conversion is used. Never pass through any external paths.
-tjs_char TVPArchiveDelimiter = u'>';
 static TJS::tTJS* TVPScriptEngine = nullptr;
-static tTVPArchive* mounted = nullptr;
 static unsigned binaryOpens, textOpens;
-static const std::u16string prefix = u"test/data.xp3>";
-ttstr TVPSearchPlacedPath(const ttstr& name) {
-    if(!mounted || !mounted->IsExistent(name)) throw std::runtime_error("fixture missing");
-    return ttstr((prefix+name.c_str()).c_str());
-}
+static const std::u16string prefix = u"file://./test/data.xp3>";
 static std::u16string memberKey(const ttstr& place) {
     std::u16string name(place.c_str());
     if(name.find(prefix)!=0) throw std::runtime_error("unexpected storage");
@@ -88,7 +66,7 @@ static std::u16string memberKey(const ttstr& place) {
 }
 static tTJSBinaryStream* TVPCreateBinaryStreamForRead(const ttstr& place,const tjs_char*) {
     ++binaryOpens;
-    return mounted->CreateStream(memberKey(place).c_str());
+    return TVPCreateStream(place);
 }
 struct FixtureText final : iTJSTextReadStream {
     std::u16string text;
@@ -108,13 +86,60 @@ struct FixtureText final : iTJSTextReadStream {
 static iTJSTextReadStream* TVPCreateTextStreamForRead(const ttstr& place,const tjs_char*) {
     ++textOpens;
     auto key=memberKey(place);
-    auto bytes=read(*mounted,key);
+    Stream stream(TVPCreateStream(place));
+    assert(stream && stream->GetSize() <= 32768);
+    Bytes bytes(stream->GetSize());
+    stream->ReadBuffer(bytes.data(),static_cast<tjs_uint>(bytes.size()));
     assert(bytes==(key==u"startup.tjs" ? linkedStartup : linkedInit));
     return new FixtureText(bytes);
 }
 #define TVPThrowInternalError throw std::runtime_error("Missing test VM")
 #include "storage_call.inc"
 #undef TVPThrowInternalError
+
+static Bytes readStartup() {
+    Stream f(TVPCreateStream(u"startup.tjs"));
+    assert(f && f->GetSize()<=32768);
+    Bytes bytes(f->GetSize());
+    f->ReadBuffer(bytes.data(),static_cast<tjs_uint>(bytes.size()));
+    return bytes;
+}
+
+#ifdef SHIORIKRKR
+static void exerciseReplacement() {
+    TVPClearArchiveCache();
+    TVPClearStorageCaches();
+    backing = &oldArchive;
+    assert(readStartup()==oldScript);
+    const auto opened=pathReads;
+    TVPShioriStorageChanged(u"file://./test/other.xp3");
+    assert(readStartup()==oldScript && pathReads==opened);
+    backing = &newArchive;
+    TVPShioriStorageChanged(path);
+    auto after=readStartup();
+#ifdef KM_BASELINE
+    assert(after==oldScript && pathReads==opened);
+    std::cout << "REPRO: an XP3 change notice retained the old archive and file handle\n";
+#else
+    assert(after==newScript && pathReads>opened);
+    Stream prior(TVPCreateStream(u"startup.tjs"));
+    uint8_t byte;
+    assert(prior->Read(&byte,1)==1);
+    backing = nullptr;
+    TVPShioriStorageChanged(path);
+    bool missing = false;
+    try { readStartup(); } catch (const std::runtime_error&) { missing = true; }
+    assert(missing);
+    // The previous reader owns its existing stream, not future lookups.
+    Bytes rest(newScript.size()-1);
+    prior->ReadBuffer(rest.data(),static_cast<tjs_uint>(rest.size()));
+    assert(std::equal(rest.begin(),rest.end(),newScript.begin()+1));
+    std::cout << "PASS: reopened replacement XP3 after storage notification\n";
+#endif
+    TVPClearArchiveCache();
+    TVPClearStorageCaches();
+}
+#endif
 
 static void exerciseLinkedIndex(tTVPXP3Archive& archive) {
     assert(archive.GetCount()==3220);
@@ -138,8 +163,10 @@ static void exerciseLinkedIndex(tTVPXP3Archive& archive) {
     }
     assert(members==2 && different==1);
     binaryOpens=textOpens=0;
-    mounted=&archive;
-    struct Reset { ~Reset(){ mounted=nullptr; TVPScriptEngine=nullptr; } } reset;
+    TVPAddAutoPath(u"file://./test/data.xp3>system/");
+    assert(TVPSearchPlacedPath(u"initialize.tjs")==TVPSearchPlacedPath(u"system/initialize.tjs"));
+    assert(TVPSearchPlacedPath(u"startup.tjs")==u"file://./test/data.xp3>startup.tjs");
+    struct Reset { ~Reset(){ TVPScriptEngine=nullptr; TVPRemoveAutoPath(u"file://./test/data.xp3>system/"); } } reset;
     runStorageVM([&](TJS::tTJS* vm,const std::u16string& name) {
         TVPScriptEngine=vm;
         if(name==u"startup.tjs") {
@@ -160,11 +187,40 @@ extern "C" KMVerifiedArchive* km_test_changed_mount(const uint8_t*,size_t);
 using Handle = std::unique_ptr<KMVerifiedArchive,decltype(&km_verified_release)>;
 
 void testSignedMounts() {
-    const auto opens=pathReads;
     Handle signedLinked(km_test_signed_fixture(linkedArchive.data(),linkedArchive.size()),km_verified_release);
     assert(signedLinked);
-    Mount verified(tTVPXP3Archive::KMOpenVerified(path,signedLinked.get()));
-    exerciseLinkedIndex(*static_cast<tTVPXP3Archive*>(verified.get()));
+    // Warm an ordinary, different archive under the very same name.
+    backing=&oldArchive;
+    assert(readStartup()==oldScript);
+    const auto opens=pathReads;
+    auto denied=[&](auto f) {
+        bool rejected=false;
+        try { f(); } catch(const std::exception&) { rejected=true; }
+        assert(rejected && pathReads==opens);
+    };
+    {
+        KMVerifiedXP3Scope scope(path);
+        denied([&]{ readStartup(); });
+        denied([&]{ Stream raw(TVPCreateStream(path)); });
+        denied([&]{ KMVerifiedXP3Scope other(path); });
+        scope.Attach(signedLinked.get());
+        denied([&]{ scope.Attach(signedLinked.get()); });
+        denied([&]{ Stream out(TVPCreateStream(path,TJS_BS_WRITE)); });
+        Stream raw(TVPCreateStream(path));
+        assert(raw->GetSize()==linkedArchive.size());
+        Bytes bytes(linkedArchive.size());
+        raw->ReadBuffer(bytes.data(),static_cast<tjs_uint>(bytes.size()));
+        assert(bytes==linkedArchive);
+        TVPClearArchiveCache();
+        TVPClearStorageCaches();
+#ifdef SHIORIKRKR
+        TVPShioriStorageChanged(path);
+#endif
+        Mount verified(TVPArchiveCache.Get(path));
+        exerciseLinkedIndex(*static_cast<tTVPXP3Archive*>(verified.get()));
+        assert(pathReads==opens);
+    }
+    std::cout << "PASS: verified XP3 through native storage cache, path resolution, raw and member reads\n";
     Handle old(km_test_signed_fixture(oldArchive.data(),oldArchive.size()),km_verified_release);
     Handle fresh(km_test_signed_fixture(newArchive.data(),newArchive.size()),km_verified_release);
     assert(old && fresh);
@@ -179,31 +235,37 @@ void testSignedMounts() {
     // Even a stream already holding cached compressed data must then stop.
     Handle bad(km_test_changed_mount(newArchive.data(),newArchive.size()),km_verified_release);
     assert(bad);
-    Mount c(tTVPXP3Archive::KMOpenVerified(path,bad.get()));
-    Stream warm(c->CreateStream(u"startup.tjs"));
-    uint8_t one=0;
-    assert(warm->Read(&one,1)==1 && one==newScript.front());
-    assert(km_verified_read(bad.get(),km_verified_length(bad.get())-1,&one,1)==-18);
-    bool rejected=false;
-    try { warm->Read(&one,1); } catch (const std::runtime_error&) { rejected=true; }
-    assert(rejected);
-    rejected=false;
-    try { read(*c,u"startup.tjs"); } catch (const std::runtime_error&) { rejected=true; }
-    assert(rejected);
+    {
+        KMVerifiedXP3Scope scope(path);
+        scope.Attach(bad.get());
+        Stream warm(TVPCreateStream(u"startup.tjs"));
+        uint8_t one=0;
+        assert(warm->Read(&one,1)==1 && one==newScript.front());
+        assert(km_verified_read(bad.get(),km_verified_length(bad.get())-1,&one,1)==-18);
+        denied([&]{ warm->Read(&one,1); });
+        denied([&]{ readStartup(); });
+        denied([&]{ Stream raw(TVPCreateStream(path)); });
+    }
     assert(read(*b,u"startup.tjs")==newScript);
     const uint8_t invalid[16] = {};
     Handle malformed(km_test_signed_fixture(invalid,sizeof(invalid)),km_verified_release);
     assert(malformed);
-    rejected=false;
-    try { Mount invalidMount(tTVPXP3Archive::KMOpenVerified(path,malformed.get())); }
-    catch (const std::runtime_error&) { rejected=true; }
-    assert(rejected && opens==pathReads);
+    {
+        KMVerifiedXP3Scope scope(path);
+        denied([&]{ scope.Attach(malformed.get()); });
+        denied([&]{ scope.Attach(signedLinked.get()); });
+        denied([&]{ readStartup(); });
+        denied([&]{ Stream raw(TVPCreateStream(path)); });
+    }
+    assert(opens==pathReads);
+    backing=nullptr;
     std::cout << "PASS: signed native XP3, no path reopen, warm and new readers honor shared failure\n";
 }
 #endif
 
 int main() {
     TVPAllowExtractProtectedStorage = false;
+    TVPSetCurrentDirectory(u"file://./test/data.xp3>");
     backing = &linkedArchive;
     {
         Mount linked(tTVPXP3Archive::Create(path));
@@ -211,6 +273,7 @@ int main() {
         exerciseLinkedIndex(*static_cast<tTVPXP3Archive*>(linked.get()));
     }
     TVPClearXP3SegmentCache();
+    TVPClearArchiveCache();
     backing = &newArchive;
     {
         Mount cold(tTVPXP3Archive::Create(path));
@@ -251,6 +314,9 @@ int main() {
     assert(read(*finalMount,u"startup.tjs")==newScript);
     runStartupVM([&](const auto& key) { return read(*finalMount,key); });
     finalMount.reset();
+#endif
+#ifdef SHIORIKRKR
+    exerciseReplacement();
 #endif
     backing=nullptr;
 #ifdef KM_TEST_MOUNT_SIGNED

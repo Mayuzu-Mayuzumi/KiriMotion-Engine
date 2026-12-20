@@ -86,6 +86,58 @@ void tTVPXP3Archive::KMReleaseInput(tTJSBinaryStream *stream) {
     return header, source
 
 
+def bind_storage(source, verified=False):
+    """Patch native storage, including the cache above the XP3 reader."""
+    if "void TVPShioriStorageChanged(" in source:
+        at = "    void SetMaxCount(tjs_int maxcount) { ArchiveCache.SetMaxCount(maxcount); }"
+        source = replace(source, at, at + """
+    void KMForget(const ttstr &name) {
+        tTJSCSH csh(CS);
+        ArchiveCache.Delete(name);
+    }
+""")
+        at = '    bool listed = folder.IsEmpty() || ext == TJS_W(".xp3");'
+        source = replace(source, at, """    // A replacement invalidates the index and cached file handles too.
+    if(ext == TJS_W(".xp3"))
+        TVPArchiveCache.KMForget(normalized);
+""" + at)
+    if not verified:
+        return source
+
+    at = "class tTVPArchiveCache {"
+    source = replace(source, at, '#include "VerifiedStorage.h"\n' + at)
+    at = "        tjs_uint32 hash = tTJSHashCache<ttstr, tHolder>::MakeHash(name);"
+    source = replace(source, at, """        if(auto *bound = KMVerifiedXP3Scope::Acquire(name))
+            return bound;
+""" + at)
+    at = "static void TVPClearArchiveCache() { TVPArchiveCache.Clear(); }"
+    source = replace(source, at, at + """
+KMVerifiedXP3Scope* KMVerifiedXP3Scope::current = nullptr;
+void KMVerifiedXP3Scope::ResetCaches() {
+    TVPClearStorageCaches();
+    TVPClearArchiveCache();
+}
+KMVerifiedXP3Scope* KMVerifiedXP3Scope::Lookup(const ttstr& canonical) {
+    if(!current || current->name != canonical) return nullptr;
+    if(!current->mount || !current->input || km_verified_status(current->input))
+        TVPThrowExceptionMessage(TVPReadError);
+    return current;
+}
+""")
+    at = "    return TVPStorageMediaManager.CheckExistentStorage(name);"
+    source = replace(source, at, """    if(KMVerifiedXP3Scope::Contains(name))
+        return true;
+""" + at)
+    at = "        stream = TVPStorageMediaManager.Open(name, flags);"
+    return replace(source, at, """        if(access == TJS_BS_READ) {
+            if(auto *raw = KMVerifiedXP3Scope::OpenRead(name))
+                return raw;
+        } else if(KMVerifiedXP3Scope::Contains(name)) {
+            TVPThrowExceptionMessage(TVPCannotWriteToArchive);
+        }
+""" + at)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("source_root", type=Path)
@@ -95,7 +147,10 @@ if __name__ == "__main__":
     base = args.source_root/"cpp/core/base"
     h, cpp = base/"XP3Archive.h", base/"XP3Archive.cpp"
     result = bind(h.read_text(), cpp.read_text(), args.verified)
+    storage = base/"StorageIntf.cpp"
+    updated = bind_storage(storage.read_text(), args.verified)
     if not args.check:
         h.write_text(result[0])
         cpp.write_text(result[1])
+        storage.write_text(updated)
     print("XP3 per-mount cache identity; signed stream binding:", args.verified)

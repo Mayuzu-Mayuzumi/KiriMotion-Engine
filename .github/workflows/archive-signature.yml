@@ -1,7 +1,7 @@
 name: Detached signature preflight
 on:
   push:
-    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch']
+    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch', 'next/verified-xp3-storage']
 permissions:
   contents: read
 jobs:
@@ -66,7 +66,7 @@ jobs:
           from test_xp3_mount import Path, prepare
           from bind_xp3_streams import bind
           d = Path('mount')
-          prepare(Path('upstream/cpp/core/base'), d)
+          prepare(Path('upstream/cpp/core/base'), d, 'signed')
           h, c = d/'XP3Archive.h', d/'XP3Archive.cpp'
           header, source = bind(h.read_text(), c.read_text(), True)
           h.write_text(header)

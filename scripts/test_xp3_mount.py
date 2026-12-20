@@ -72,17 +72,19 @@ def linked_fixture(script, init):
     return data+struct.pack("<BQQ",1,len(packed),len(index))+packed
 
 
-def prepare(src, work):
+def prepare(src, work, mode="baseline"):
     storage = (src/"StorageIntf.cpp").read_text()
+    if mode != "baseline":
+        from bind_xp3_streams import bind_storage
+        storage = bind_storage(storage, mode == "signed")
     util = (src/"UtilStreams.cpp").read_text()
     def block(s, start, end):
         a = s.index(start)
         return s[a:s.index(end,a)]
-    # Link the corresponding native base methods, not the UI or filesystem.
+    # Exercise the engine storage implementation up to the script bindings.
     (work/"archive_bases.inc").write_text(
         storage[:storage.index('#include "tjsCommHead.h"')] +
-        block(storage,"ttstr TVPStringFromBMPUnicode(", "\n}")+"\n}\n"+
-        block(storage,"void tTVPArchive::NormalizeInArchiveStorageName(", "tjs_int tTVPArchive::GetFirstIndexStartsWith(")+
+        block(storage,"#define TVP_DEFAULT_ARCHIVE_CACHE_NUM", "// tTJSNC_Storages")+
         block(util,"tTVPMemoryStream::tTVPMemoryStream()", "tTVPPartialStream::tTVPPartialStream("))
     for h in ("XP3Archive.h","UtilStreams.h","StorageIntf.h"):
         (work/h).write_bytes((src/h).read_bytes())
@@ -110,7 +112,6 @@ def prepare(src, work):
     # the device build. Keep the attribution on the transient source fragment.
     (work/"storage_call.inc").write_text(
         manager[:manager.index('#include "tjsCommHead.h"')] +
-        block(storage,"ttstr TVPExtractStorageName(const ttstr &name) {","\n}")+"\n}\n"+
         block(manager,"void TVPExecuteStorage(const ttstr &name, iTJSDispatch2 *context,",
               "void TVPCompileStorage("))
     import os
@@ -135,7 +136,7 @@ def compile_mounts(src, work, tjs, libraries, verified):
     for mode in (["baseline", "isolated", "signed"] if verified else ["baseline", "isolated"]):
         dest = work / mode
         dest.mkdir()
-        prepare(src, dest)
+        prepare(src, dest, mode)
         header, source = dest/"XP3Archive.h", dest/"XP3Archive.cpp"
         flags = ["-DKM_BASELINE"] if mode == "baseline" else []
         if mode != "baseline":
