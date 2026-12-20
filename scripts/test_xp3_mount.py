@@ -56,15 +56,21 @@ def linked_fixture(script, init):
     data = bytearray(b"XP3\r\n \n\x1a\x8bg\x01"+struct.pack("<QBQQ",19,128,0,0))
     index = bytearray()
     entries = [("assets/inconsistent.bin",b"test"),("startup.tjs",script),
-               ("system/initialize.tjs",init)]
-    entries.extend(("assets/%04d.bin"%i,struct.pack("<I",i)) for i in range(3217))
+               ("system/initialize.tjs",init),
+               ("story/start.ks",b"start"), ("story/title.ks",b"title")]
+    entries.extend(("assets/%04d.bin"%i,struct.pack("<I",i)) for i in range(3215))
     for i,(name,source) in enumerate(entries):
         packed = zlib.compress(source)
         extra = int(i == 0)
         info = struct.pack("<IQQH",0,len(source)+extra,len(packed)+extra,len(name))
         info += name.encode("utf-16-le")
+        # Two unprotected metadata variants that the conservative external
+        # inspector skips. The native parser must still read the correct file.
+        if name == "startup.tjs":
+            info += bytes(2)
+        note = chunk(b"note",b"fixture") if name == "system/initialize.tjs" else b""
         segment = struct.pack("<IQQQ",1,len(data),len(source),len(packed))
-        index += chunk(b"File",chunk(b"info",info)+chunk(b"segm",segment)+
+        index += chunk(b"File",chunk(b"info",info)+note+chunk(b"segm",segment)+
                        chunk(b"adlr",struct.pack("<I",zlib.adler32(source))))
         data += packed
     struct.pack_into("<Q",data,28,len(data))

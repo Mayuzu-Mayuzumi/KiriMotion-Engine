@@ -176,6 +176,23 @@ static void exerciseLinkedIndex(tTVPXP3Archive& archive) {
         TVPExecuteStorage(name.c_str(),nullptr,nullptr,false,u"");
     });
     assert(binaryOpens==2 && textOpens==3);
+    // Subdirectory discovery in the index does not register a search path.
+    assert(TVPGetPlacedPath(u"start.ks").IsEmpty());
+    assert(TVPGetPlacedPath(u"title.ks").IsEmpty());
+    TVPAddAutoPath(u"file://./test/data.xp3>story/");
+    for (const auto* leaf : {u"start.ks", u"title.ks"}) {
+        const auto expected = ttstr(u"file://./test/data.xp3>story/") + ttstr(leaf);
+        assert(TVPSearchPlacedPath(leaf)==expected);
+        Stream stream(TVPCreateStream(leaf));
+        char data[5];
+        assert(stream->GetSize()==sizeof(data));
+        stream->ReadBuffer(data,sizeof(data));
+        assert(std::equal(data, data + sizeof(data), leaf));
+    }
+    TVPRemoveAutoPath(u"file://./test/data.xp3>story/");
+    assert(TVPGetPlacedPath(u"start.ks").IsEmpty());
+    assert(TVPGetPlacedPath(u"title.ks").IsEmpty());
+    std::cout << "PASS: both metadata variants, nested KS lookup before/during/after registration\n";
     std::cout << "PASS: linked empty/zlib index, unrelated size mismatch isolated, "
               << "native TVPExecuteStorage binary=2 text=3, packed="
               << packedSizes[0] << "/" << packedSizes[1] << "\n";
