@@ -14,11 +14,12 @@
 class KMVerifiedTJSStream final : public TJS::tTJSBinaryStream {
     const KMVerifiedArchive* const archive;
     const tjs_uint64 length;
+    void (*const checkSet)();
     tjs_uint64 position = 0;
     bool failed = false;
 public:
-    explicit KMVerifiedTJSStream(const KMVerifiedArchive* verified)
-        : archive(verified), length(verified ? km_verified_length(verified) : 0) {
+    explicit KMVerifiedTJSStream(const KMVerifiedArchive* verified, void (*check)() = nullptr)
+        : archive(verified), length(verified ? km_verified_length(verified) : 0), checkSet(check) {
         if (!length) throw std::invalid_argument("Missing verified archive");
     }
 
@@ -42,6 +43,7 @@ public:
     }
 
     tjs_uint Read(void* dst, tjs_uint requested) override {
+        if (checkSet) checkSet();
         if (failed) throw std::runtime_error("Verified archive stream invalidated");
         const auto size = static_cast<tjs_uint>(std::min<tjs_uint64>(requested, length - position));
         if (size && !dst) throw std::invalid_argument("Missing destination");

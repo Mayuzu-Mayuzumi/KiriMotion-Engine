@@ -1,7 +1,7 @@
 name: Detached signature preflight
 on:
   push:
-    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch', 'next/verified-xp3-storage', 'next/local-game-import', 'next/standard-index-diagnostics']
+    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch', 'next/verified-xp3-storage', 'next/local-game-import', 'next/standard-index-diagnostics', 'next/verified-xp3-set']
 permissions:
   contents: read
 jobs:
@@ -23,7 +23,10 @@ jobs:
       - working-directory: archive
         run: |
           set -eu
+          clang -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -fsanitize=undefined -ISources Sources/ArchiveInput.c tests/archive_input.c -o pairs
+          ./pairs
           clang -c Sources/ArchiveInput.c -o input.o
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -c Sources/ArchiveInput.c -o pairs-ios.o
           clang -ISources -Wall -Wextra -Werror -c tests/VerifiedReaderTest.c -o read.o
           swiftc -Xcc -ISources -import-objc-header tests/VerifiedReaderTest.h Sources/ArchiveSignature.swift tests/ArchiveSignatureTest.swift input.o read.o -o verify
           ./verify

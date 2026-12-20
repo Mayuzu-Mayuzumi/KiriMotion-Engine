@@ -40,10 +40,12 @@ def bind(header, source, verified=False):
     header = replace(header, at, at + """
     // Borrowed until the host closes all streams and releases this mount.
     // The provider must authorize the title before calling this factory.
-    static tTVPArchive *KMOpenVerified(const ttstr &name, const KMVerifiedArchive *archive);
+    static tTVPArchive *KMOpenVerified(const ttstr &name, const KMVerifiedArchive *archive,
+                                       void (*checkSet)() = nullptr);
 private:
     friend class tTVPXP3ArchiveStream;
     const KMVerifiedArchive *KMInput = nullptr;
+    void (*KMCheckSet)() = nullptr;
     void KMCheckInput() const;
     void KMReleaseInput(tTJSBinaryStream *stream);
 public:""")
@@ -51,17 +53,19 @@ public:""")
                      '#include "XP3Archive.h"\n#include "VerifiedTJSStream.h"')
     at = "tTJSBinaryStream *tTVPXP3Archive::CreateStreamByIndex(tjs_uint idx) {"
     source = replace(source, at, """tTVPArchive *tTVPXP3Archive::KMOpenVerified(
-    const ttstr &name, const KMVerifiedArchive *archive) {
+    const ttstr &name, const KMVerifiedArchive *archive, void (*checkSet)()) {
     if(!archive || km_verified_status(archive))
         TVPThrowExceptionMessage(TVPReadError);
     auto mount = std::make_unique<tTVPXP3Archive>(name, 0);
     mount->KMInput = archive;
+    mount->KMCheckSet = checkSet;
     // The native Init owns the stream, checks the header and parses the index.
     mount->Init(new KMVerifiedTJSStream(archive), -1, true);
     return mount.release();
 }
 
 void tTVPXP3Archive::KMCheckInput() const {
+    if(KMCheckSet) KMCheckSet();
     if(KMInput && km_verified_status(KMInput))
         TVPThrowExceptionMessage(TVPReadError);
 }
@@ -116,12 +120,6 @@ KMVerifiedXP3Scope* KMVerifiedXP3Scope::current = nullptr;
 void KMVerifiedXP3Scope::ResetCaches() {
     TVPClearStorageCaches();
     TVPClearArchiveCache();
-}
-KMVerifiedXP3Scope* KMVerifiedXP3Scope::Lookup(const ttstr& canonical) {
-    if(!current || current->name != canonical) return nullptr;
-    if(!current->mount || !current->input || km_verified_status(current->input))
-        TVPThrowExceptionMessage(TVPReadError);
-    return current;
 }
 """)
     at = "    return TVPStorageMediaManager.CheckExistentStorage(name);"

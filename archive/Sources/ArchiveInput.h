@@ -14,6 +14,9 @@ typedef struct {
     KMArchiveFile archive, signature;
 } KMArchiveInput;
 
+// Borrow a pinned game directory descriptor. The name is a single XP3
+// filename selected by the linked host. Opening the pair does not verify it.
+int km_archive_open_at(KMArchiveInput *input, int directory, const char *name);
 int km_archive_open(KMArchiveInput *input, const char *root);
 int km_archive_read(const KMArchiveFile *file, uint64_t offset, void *dst, size_t count);
 void km_archive_close(KMArchiveInput *input);

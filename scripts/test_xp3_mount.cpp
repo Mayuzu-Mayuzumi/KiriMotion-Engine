@@ -203,6 +203,98 @@ extern "C" KMVerifiedArchive* km_test_signed_fixture(const uint8_t*,size_t);
 extern "C" KMVerifiedArchive* km_test_changed_mount(const uint8_t*,size_t);
 using Handle = std::unique_ptr<KMVerifiedArchive,decltype(&km_verified_release)>;
 
+extern "C" int32_t km_test_signed_set(const uint8_t*,size_t,const uint8_t*,size_t,
+                                       KMVerifiedArchive**,size_t);
+
+static void testSignedSet() {
+    constexpr size_t count=12;
+    KMVerifiedArchive* raw[count]={};
+    assert(km_test_signed_set(linkedArchive.data(),linkedArchive.size(),
+                             oldArchive.data(),oldArchive.size(),raw,count)==0);
+    std::vector<Handle> handles;
+    std::vector<ttstr> paths{path};
+    std::vector<KMVerifiedXP3Scope::Input> inputs;
+    for(size_t i=0;i<count;++i) {
+        assert(raw[i]);
+        handles.emplace_back(raw[i],km_verified_release);
+        if(i) paths.push_back(ttstr(u"file://./test/data")+ttstr(tjs_int(i+1))+ttstr(u".xp3"));
+        inputs.push_back({paths[i],raw[i]});
+    }
+    std::reverse(inputs.begin(),inputs.end());
+    const auto opened=pathReads;
+    auto denied=[&](auto f) {
+        bool rejected=false;
+        try { f(); } catch(const std::exception&) { rejected=true; }
+        assert(rejected && pathReads==opened);
+    };
+    denied([&]{ KMVerifiedXP3Scope duplicate(std::vector<ttstr>{path,path}); });
+    const ttstr second=paths[1]+ttstr(u">startup.tjs");
+    for(int mode=0;mode<4;++mode) {
+        KMVerifiedXP3Scope scope(paths);
+        auto invalid=inputs;
+        if(mode==0) invalid.pop_back();
+        if(mode==1) invalid[0].name=invalid[1].name;
+        if(mode==2) invalid[0].archive=invalid[1].archive;
+        if(mode==3) invalid[0].archive=nullptr;
+        denied([&]{ scope.AttachAll(invalid); });
+        denied([&]{ scope.AttachAll(inputs); });
+        denied([&]{ readStartup(); });
+        denied([&]{ Stream f(TVPCreateStream(second)); });
+    }
+    {
+        KMVerifiedXP3Scope scope(paths);
+        denied([&]{ Stream f(TVPCreateStream(second)); });
+        scope.AttachAll(inputs);
+        for(size_t i=1;i<count;++i) {
+            Mount other(TVPArchiveCache.Get(paths[i]));
+            assert(read(*other,u"startup.tjs")==oldScript);
+        }
+        Stream sibling(TVPCreateStream(second));
+        Bytes bytes(oldScript.size());
+        sibling->ReadBuffer(bytes.data(),static_cast<tjs_uint>(bytes.size()));
+        assert(bytes==oldScript);
+        assert(readStartup()==linkedStartup);
+        denied([&]{ Stream out(TVPCreateStream(paths[1],TJS_BS_WRITE)); });
+        TVPClearStorageCaches();
+        TVPClearArchiveCache();
+        Mount main(TVPArchiveCache.Get(path));
+        exerciseLinkedIndex(*static_cast<tTVPXP3Archive*>(main.get()));
+        assert(pathReads==opened);
+    }
+    std::cout << "PASS: 12 imported signed archives, reversed bindings, distinct startup, native VM return\n";
+
+    // A failed secondary index must not expose an already parsed main index.
+    const uint8_t invalid[16]={};
+    Handle malformed(km_test_signed_fixture(invalid,sizeof(invalid)),km_verified_release);
+    assert(malformed);
+    std::vector<ttstr> pair{path,paths[1]};
+    {
+        KMVerifiedXP3Scope scope(pair);
+        denied([&]{ scope.AttachAll({{path,raw[0]},{paths[1],malformed.get()}}); });
+        TVPClearArchiveCache();
+        TVPClearStorageCaches();
+        denied([&]{ readStartup(); });
+        denied([&]{ Stream f(TVPCreateStream(second)); });
+    }
+    Handle changed(km_test_changed_mount(oldArchive.data(),oldArchive.size()),km_verified_release);
+    assert(changed);
+    {
+        KMVerifiedXP3Scope scope(pair);
+        scope.AttachAll({{path,raw[0]},{paths[1],changed.get()}});
+        Stream warm(TVPCreateStream(u"startup.tjs"));
+        Stream cursor(TVPCreateStream(path));
+        uint8_t byte=0;
+        assert(warm->Read(&byte,1)==1 && byte==linkedStartup[0]);
+        assert(cursor->Read(&byte,1)==1);
+        assert(km_verified_read(changed.get(),km_verified_length(changed.get())-1,&byte,1)==-18);
+        denied([&]{ warm->Read(&byte,1); });
+        denied([&]{ cursor->Read(&byte,1); });
+        denied([&]{ readStartup(); });
+        denied([&]{ Stream f(TVPCreateStream(second)); });
+    }
+    std::cout << "PASS: no partial attachment, companion failure stops cached and raw reads\n";
+}
+
 void testSignedMounts() {
     Handle signedLinked(km_test_signed_fixture(linkedArchive.data(),linkedArchive.size()),km_verified_release);
     assert(signedLinked);
@@ -338,6 +430,7 @@ int main() {
     backing=nullptr;
 #ifdef KM_TEST_MOUNT_SIGNED
     testSignedMounts();
+    testSignedSet();
 #endif
     TVPClearXP3SegmentCache();
     TVPShutdownArchiveHandleCache();

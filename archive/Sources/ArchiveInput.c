@@ -2,6 +2,9 @@
 #include "ArchiveInput.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -21,14 +24,28 @@ static int member(int dir, const char *name, KMArchiveFile *file) {
     return 0;
 }
 
+int km_archive_open_at(KMArchiveInput *input, int directory, const char *name) {
+    if (!input) return EINVAL;
+    *input = (KMArchiveInput){{-1,0},{-1,0}};
+    if (directory < 0 || !name || strpbrk(name,"/\\>:")) return EINVAL;
+    size_t length = strlen(name);
+    if (length > NAME_MAX - 4) return ENAMETOOLONG;
+    if (length <= 4 || strcasecmp(name + length - 4, ".xp3")) return EINVAL;
+    char signature[NAME_MAX + 1];
+    memcpy(signature, name, length);
+    memcpy(signature + length, ".sig", 5);
+    int err = member(directory, name, &input->archive);
+    if (!err) err = member(directory, signature, &input->signature);
+    if (err) km_archive_close(input);
+    return err;
+}
+
 int km_archive_open(KMArchiveInput *input, const char *root) {
     *input = (KMArchiveInput){{-1,0},{-1,0}};
     int dir = open(root,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
     if (dir < 0) return errno;
-    int err = member(dir,"data.xp3",&input->archive);
-    if (!err) err = member(dir,"data.xp3.sig",&input->signature);
+    int err = km_archive_open_at(input, dir, "data.xp3");
     close(dir);
-    if (err) km_archive_close(input);
     return err;
 }
 

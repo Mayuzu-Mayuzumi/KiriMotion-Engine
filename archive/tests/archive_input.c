@@ -11,6 +11,33 @@ int main(void) {
     char tmp[]="/tmp/km-input-XXXXXX";
     assert(mkdtemp(tmp) && !chdir(tmp));
     KMArchiveInput input;
+    int dir = open(".",O_RDONLY|O_DIRECTORY|O_CLOEXEC);
+    assert(dir>=0);
+    const char* invalid[] = {"", ".xp3", "a", "a.xp3.sig", "../data.xp3",
+        "./data.xp3", "x\\a.xp3", "a.xp3>b.xp3", "file:x.xp3", "/data.xp3"};
+    for(size_t i=0; i<sizeof invalid/sizeof *invalid; ++i) {
+        assert(km_archive_open_at(&input,dir,invalid[i])==EINVAL);
+        assert(input.archive.fd==-1 && input.signature.fd==-1);
+    }
+    int part=open("data2.xp3",O_CREAT|O_RDWR,0600);
+    assert(part>=0 && write(part,"PART",4)==4);
+    assert(km_archive_open_at(&input,dir,"data2.xp3")==ENOENT);
+    assert(input.archive.fd==-1 && input.signature.fd==-1);
+    assert(!symlink("data2.xp3","data2.xp3.sig"));
+    assert(km_archive_open_at(&input,dir,"data2.xp3")!=0 && input.archive.fd==-1);
+    assert(!unlink("data2.xp3.sig"));
+    int side=open("data2.xp3.sig",O_CREAT|O_RDWR,0600);
+    assert(side>=0 && write(side,"META",4)==4);
+    assert(!chdir("/"));
+    assert(!km_archive_open_at(&input,dir,"data2.xp3"));
+    char buf[4];
+    assert(!km_archive_read(&input.archive,0,buf,4) && !memcmp(buf,"PART",4));
+    assert(!km_archive_read(&input.signature,0,buf,4) && !memcmp(buf,"META",4));
+    km_archive_close(&input);
+    assert(!fchdir(dir));
+    close(part); close(side); close(dir);
+    assert(!unlink("data2.xp3.sig") && !unlink("data2.xp3"));
+    puts("PASS: companion archive and sidecar under the same pinned directory");
     int f=open("data.xp3",O_CREAT|O_RDWR,0600);
     assert(f>=0 && write(f,"TEST",4)==4);
     assert(km_archive_open(&input,".")==ENOENT && input.archive.fd==-1);
