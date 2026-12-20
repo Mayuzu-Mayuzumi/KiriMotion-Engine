@@ -1,0 +1,19 @@
+name: Detached signature preflight
+on:
+  push:
+    branches: ['next/archive-signature-v1']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: archive
+        run: |
+          set -eu
+          clang -c Sources/ArchiveInput.c -o input.o
+          swiftc -import-objc-header Sources/ArchiveInput.h Sources/ArchiveSignature.swift tests/ArchiveSignatureTest.swift input.o -o verify
+          ./verify
+          xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header Sources/ArchiveInput.h -c Sources/ArchiveSignature.swift -o verify.o
