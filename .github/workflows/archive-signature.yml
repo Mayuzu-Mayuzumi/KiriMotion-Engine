@@ -1,7 +1,7 @@
 name: Detached signature preflight
 on:
   push:
-    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation']
+    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch']
 permissions:
   contents: read
 jobs:
@@ -29,7 +29,15 @@ jobs:
           tar -xf upstream.tar.gz -C upstream --strip-components=1
           swiftc -O -emit-library -import-objc-header archive/Sources/ArchiveInput.h archive/Sources/ArchiveSignature.swift archive/tests/SignFixture.swift archive/input.o -o libFixture.dylib
           python3 scripts/test_standard_xp3_index.py upstream/cpp/core/base/XP3Archive.cpp --verified
-      - name: Run native XP3 cache regression and signed TJS2 startup
+      - name: Prepare the pinned host storage and bytecode loader
+        run: |
+          set -eu
+          curl -fLsS --retry 2 -o shiori.diff https://raw.githubusercontent.com/OWCramer/KiriKit/c1393f79f669cbe801c71af08ff6e8ed8ab5e72d/Scripts/krkr2/patches/krkr2/shiori.patch
+          echo 'e3cf453903365f37549ed4c40443df8fc29e359444fe679f57afa9f57b774403  shiori.diff' | shasum -a 256 -c -
+          git apply --directory=upstream --include='upstream/cpp/core/base/XP3Archive.*' --include='upstream/cpp/core/base/StorageIntf.*' --include='upstream/cpp/core/base/ScriptMgnIntf.cpp' shiori.diff
+          grep -q SHIORIKRKR upstream/cpp/core/base/XP3Archive.cpp
+          python3 scripts/fix_standard_bytecode_stream.py upstream
+      - name: Exercise linked XP3 startup with Shiori storage and TVPExecuteStorage
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -68,13 +76,9 @@ jobs:
             -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
             -Imount -Iarchive/Sources -Iupstream/cpp/core/tjs2 -isystem "$(brew --prefix)/include" \
             -D__STDC_CONSTANT_MACROS -DTJS_TEXT_OUT_CRLF -DUSE_UNICODE_FSTRING \
-            -DSPDLOG_COMPILED_LIB -DSPDLOG_FMT_EXTERNAL -DKM_TEST_MOUNT_SIGNED \
+            -DSPDLOG_COMPILED_LIB -DSPDLOG_FMT_EXTERNAL -DKM_TEST_MOUNT_SIGNED -DSHIORIKRKR \
             -c scripts/test_xp3_mount.cpp -o mount-ios.o
           lipo mount-ios.o -verify_arch arm64
-          curl -fLsS --retry 2 -o shiori.diff https://raw.githubusercontent.com/OWCramer/KiriKit/c1393f79f669cbe801c71af08ff6e8ed8ab5e72d/Scripts/krkr2/patches/krkr2/shiori.patch
-          echo 'e3cf453903365f37549ed4c40443df8fc29e359444fe679f57afa9f57b774403  shiori.diff' | shasum -a 256 -c -
-          git apply --directory=upstream --include='upstream/cpp/core/base/XP3Archive.*' shiori.diff
-          grep -q SHIORIKRKR upstream/cpp/core/base/XP3Archive.cpp
           python3 scripts/fix_standard_xp3_index.py upstream
           python3 scripts/bind_xp3_streams.py upstream --verified --check
           python3 scripts/bind_xp3_streams.py upstream

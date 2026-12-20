@@ -36,6 +36,9 @@ template<typename... A> ttstr TVPFormatMessage(A&&...) { return ttstr(); }
 template<typename... A> [[noreturn]] void TVPThrowExceptionMessage(A&&...) {
     throw std::runtime_error("Native storage error");
 }
+#ifdef SHIORIKRKR
+bool TVPShioriAutoPathsFindByHash = false;
+#endif
 #include "archive_bases.inc"
 #include "XP3Archive.cpp"
 #include "generated_mounts.inc"
@@ -66,6 +69,91 @@ tTJSBinaryStream* TVPCreateStream(const ttstr& name, tjs_uint32 flags) {
     return new tTVPMemoryStream(backing->data(),backing->size());
 }
 
+// Fixture-only platform bindings for the pinned TVPExecuteStorage.
+// The actual VM probes bytecode using an XP3 member stream. Only the test
+// host's ASCII conversion is used. Never pass through any external paths.
+tjs_char TVPArchiveDelimiter = u'>';
+static TJS::tTJS* TVPScriptEngine = nullptr;
+static tTVPArchive* mounted = nullptr;
+static unsigned binaryOpens, textOpens;
+static const std::u16string prefix = u"test/data.xp3>";
+ttstr TVPSearchPlacedPath(const ttstr& name) {
+    if(!mounted || !mounted->IsExistent(name)) throw std::runtime_error("fixture missing");
+    return ttstr((prefix+name.c_str()).c_str());
+}
+static std::u16string memberKey(const ttstr& place) {
+    std::u16string name(place.c_str());
+    if(name.find(prefix)!=0) throw std::runtime_error("unexpected storage");
+    return name.substr(prefix.size());
+}
+static tTJSBinaryStream* TVPCreateBinaryStreamForRead(const ttstr& place,const tjs_char*) {
+    ++binaryOpens;
+    return mounted->CreateStream(memberKey(place).c_str());
+}
+struct FixtureText final : iTJSTextReadStream {
+    std::u16string text;
+    explicit FixtureText(const Bytes& bytes) {
+        for(auto c : bytes) {
+            if(c>=128) throw std::runtime_error("Expected ASCII fixture");
+            text.push_back(c);
+        }
+    }
+    tjs_uint Read(tTJSString& dest,tjs_uint n) override {
+        assert(!n);
+        dest=ttstr(text.c_str());
+        return static_cast<tjs_uint>(text.size());
+    }
+    void Destruct() override { delete this; }
+};
+static iTJSTextReadStream* TVPCreateTextStreamForRead(const ttstr& place,const tjs_char*) {
+    ++textOpens;
+    auto key=memberKey(place);
+    auto bytes=read(*mounted,key);
+    assert(bytes==(key==u"startup.tjs" ? linkedStartup : linkedInit));
+    return new FixtureText(bytes);
+}
+#define TVPThrowInternalError throw std::runtime_error("Missing test VM")
+#include "storage_call.inc"
+#undef TVPThrowInternalError
+
+static void exerciseLinkedIndex(tTVPXP3Archive& archive) {
+    assert(archive.GetCount()==3220);
+    assert(!archive.IsExistent(u"initialize.tjs"));
+    unsigned members=0, different=0;
+    for(const auto& item:archive.ItemVector) {
+        assert(item.Segments.size()==1);
+        const auto& seg=item.Segments[0];
+        if(seg.OrgSize!=item.OrgSize || seg.ArcSize!=item.ArcSize) {
+            assert(item.Name==u"assets/inconsistent.bin");
+            ++different;
+        }
+        if(item.Name==u"startup.tjs" || item.Name==u"system/initialize.tjs") {
+            const bool init=item.Name==u"system/initialize.tjs";
+            const auto& bytes=init?linkedInit:linkedStartup;
+            assert(seg.IsCompressed && item.ArcSize==packedSizes[init]);
+            assert(item.OrgSize==bytes.size());
+            assert(item.FileHash==adler32(1,bytes.data(),bytes.size()));
+            ++members;
+        }
+    }
+    assert(members==2 && different==1);
+    binaryOpens=textOpens=0;
+    mounted=&archive;
+    struct Reset { ~Reset(){ mounted=nullptr; TVPScriptEngine=nullptr; } } reset;
+    runStorageVM([&](TJS::tTJS* vm,const std::u16string& name) {
+        TVPScriptEngine=vm;
+        if(name==u"startup.tjs") {
+            // Match the device host's initial open before binary dispatch.
+            TVPCreateTextStreamForRead(TVPSearchPlacedPath(name.c_str()),u"")->Destruct();
+        }
+        TVPExecuteStorage(name.c_str(),nullptr,nullptr,false,u"");
+    });
+    assert(binaryOpens==2 && textOpens==3);
+    std::cout << "PASS: linked empty/zlib index, unrelated size mismatch isolated, "
+              << "native TVPExecuteStorage binary=2 text=3, packed="
+              << packedSizes[0] << "/" << packedSizes[1] << "\n";
+}
+
 #ifdef KM_TEST_MOUNT_SIGNED
 extern "C" KMVerifiedArchive* km_test_signed_fixture(const uint8_t*,size_t);
 extern "C" KMVerifiedArchive* km_test_changed_mount(const uint8_t*,size_t);
@@ -73,6 +161,10 @@ using Handle = std::unique_ptr<KMVerifiedArchive,decltype(&km_verified_release)>
 
 void testSignedMounts() {
     const auto opens=pathReads;
+    Handle signedLinked(km_test_signed_fixture(linkedArchive.data(),linkedArchive.size()),km_verified_release);
+    assert(signedLinked);
+    Mount verified(tTVPXP3Archive::KMOpenVerified(path,signedLinked.get()));
+    exerciseLinkedIndex(*static_cast<tTVPXP3Archive*>(verified.get()));
     Handle old(km_test_signed_fixture(oldArchive.data(),oldArchive.size()),km_verified_release);
     Handle fresh(km_test_signed_fixture(newArchive.data(),newArchive.size()),km_verified_release);
     assert(old && fresh);
@@ -112,6 +204,13 @@ void testSignedMounts() {
 
 int main() {
     TVPAllowExtractProtectedStorage = false;
+    backing = &linkedArchive;
+    {
+        Mount linked(tTVPXP3Archive::Create(path));
+        assert(linked);
+        exerciseLinkedIndex(*static_cast<tTVPXP3Archive*>(linked.get()));
+    }
+    TVPClearXP3SegmentCache();
     backing = &newArchive;
     {
         Mount cold(tTVPXP3Archive::Create(path));

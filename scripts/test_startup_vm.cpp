@@ -16,7 +16,7 @@ namespace {
 using namespace TJS;
 struct Session {
     tTJS* vm;
-    const FixtureReader& read;
+    const StorageExecutor& execute;
     unsigned called = 0;
     ~Session() { vm->Shutdown(); vm->Release(); }
 };
@@ -34,8 +34,7 @@ tjs_error initialize(tTJSVariant*, tjs_int argc, tTJSVariant** argv, iTJSDispatc
     const ttstr name(*argv[0]);
     if (name != u"system/initialize.tjs") return TJS_E_MEMBERNOTFOUND;
     ++active->called;
-    const auto init = decodeFixture(active->read(name.c_str()));
-    active->vm->ExecScript(init.c_str(), nullptr, nullptr, name.c_str());
+    active->execute(active->vm, name.c_str());
     return TJS_S_OK;
 }
 
@@ -48,16 +47,22 @@ void setMember(iTJSDispatch2* object, const tjs_char* name, iTJSDispatch2* value
 }
 
 void runStartupVM(const FixtureReader& read) {
+    runStorageVM([&](TJS::tTJS* vm, const std::u16string& name) {
+        const auto text = decodeFixture(read(name));
+        vm->ExecScript(text.c_str(), nullptr, nullptr, name.c_str());
+    });
+}
+
+void runStorageVM(const StorageExecutor& execute) {
     if (active) throw std::logic_error("Nested test session");
     if (!spdlog::get("tjs2")) spdlog::stdout_color_mt("tjs2");
-    const auto startup = decodeFixture(read(u"startup.tjs"));
-    Session session{new TJS::tTJS(),read};
+    Session session{new TJS::tTJS(),execute};
     struct Reset { ~Reset() { active = nullptr; } } reset;
     active = &session;
     auto scripts = TJS::TJSCreateCustomObject();
     setMember(session.vm->GetGlobalNoAddRef(),u"Scripts",scripts);
     setMember(scripts,u"execStorage",TJS::TJSCreateNativeClassMethod(initialize));
-    session.vm->ExecScript(startup.c_str(),nullptr,nullptr,u"startup.tjs");
+    execute(session.vm,u"startup.tjs");
     TJS::tTJSVariant value;
     session.vm->EvalExpression(u"global.kmResult",&value);
     if (session.called != 1 || value.AsInteger() != 43)

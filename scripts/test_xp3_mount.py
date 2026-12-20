@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Generate the two synthetic archives and build the pinned native XP3 implementation."""
+"""Generate synthetic archives and build the pinned native XP3 implementation."""
 from pathlib import Path
 import struct
 import zlib
@@ -26,6 +26,51 @@ def fixture(script, compressed_index):
         packed = zlib.compress(index)
         return out + struct.pack("<BQQ",1,len(packed),len(index)) + packed
     return out + struct.pack("<BQ",0,len(index)) + index
+
+def padded_script(prefix, length, target):
+    """Adjust only inert ASCII comments to hit a specified zlib member size."""
+    import random
+    assert 0 < target < length <= 32768
+    for seed in range(8):
+        rng = random.Random(seed)
+        letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        noise = bytes(rng.choice(letters) for _ in range(length))
+        start = prefix + b"\n//"
+        lo, hi = 0, length-len(start)-1
+        while lo <= hi:
+            mid = (hi+lo)//2
+            script = (start+noise[:mid]).ljust(length-1)+b"\n"
+            size = len(zlib.compress(script))
+            if size == target:
+                return script
+            if size < target:
+                lo = mid+1
+            else:
+                hi = mid-1
+    raise ValueError("Could not generate the requested standard zlib fixture")
+
+
+def linked_fixture(script, init):
+    # Empty continued index, then a zlib index. The first unrelated member's
+    # declared size differs from its segment. Never open it as a script.
+    data = bytearray(b"XP3\r\n \n\x1a\x8bg\x01"+struct.pack("<QBQQ",19,128,0,0))
+    index = bytearray()
+    entries = [("assets/inconsistent.bin",b"test"),("startup.tjs",script),
+               ("system/initialize.tjs",init)]
+    entries.extend(("assets/%04d.bin"%i,struct.pack("<I",i)) for i in range(3217))
+    for i,(name,source) in enumerate(entries):
+        packed = zlib.compress(source)
+        extra = int(i == 0)
+        info = struct.pack("<IQQH",0,len(source)+extra,len(packed)+extra,len(name))
+        info += name.encode("utf-16-le")
+        segment = struct.pack("<IQQQ",1,len(data),len(source),len(packed))
+        index += chunk(b"File",chunk(b"info",info)+chunk(b"segm",segment)+
+                       chunk(b"adlr",struct.pack("<I",zlib.adler32(source))))
+        data += packed
+    struct.pack_into("<Q",data,28,len(data))
+    packed = zlib.compress(index)
+    return data+struct.pack("<BQQ",1,len(packed),len(index))+packed
+
 
 def prepare(src, work):
     storage = (src/"StorageIntf.cpp").read_text()
@@ -58,6 +103,27 @@ def prepare(src, work):
             packed = zlib.compress(data)
             text += ("const auto "+label+kind+" = expand({"+",".join(map(str,packed))+
                      "},"+str(len(data))+");\n")
+    from add_script_diagnostics import transform as diagnose
+    from fix_script_text_integrity import transform as check_integrity
+    manager = check_integrity(diagnose((src/"ScriptMgnIntf.cpp").read_text()))
+    # Use the engine's binary/text dispatch, with the same truncation guard as
+    # the device build. Keep the attribution on the transient source fragment.
+    (work/"storage_call.inc").write_text(
+        manager[:manager.index('#include "tjsCommHead.h"')] +
+        block(storage,"ttstr TVPExtractStorageName(const ttstr &name) {","\n}")+"\n}\n"+
+        block(manager,"void TVPExecuteStorage(const ttstr &name, iTJSDispatch2 *context,",
+              "void TVPCompileStorage("))
+    import os
+    sizes = os.environ.get("XP3_FIXTURE_PACKED","600,9000")
+    a, b = map(int,sizes.split(","))
+    startup = padded_script(b'global.kmResult = 6; Scripts.execStorage("system/initialize.tjs"); global.kmResult += 1;',1300,a)
+    init = padded_script(b"global.kmResult *= 7;",27180,b)
+    for label,data in (("linkedStartup",startup),("linkedInit",init),
+                       ("linkedArchive",linked_fixture(startup,init))):
+        packed = zlib.compress(data)
+        text += ("const auto "+label+" = expand({"+",".join(map(str,packed))+
+                 "},"+str(len(data))+");\n")
+    text += "const unsigned packedSizes[2] = {"+str(a)+","+str(b)+"};\n"
     (work/"generated_mounts.inc").write_text(text)
 
 
@@ -78,6 +144,9 @@ def compile_mounts(src, work, tjs, libraries, verified):
             source.write_text(cpp)
         if mode == "signed":
             flags.append("-DKM_TEST_MOUNT_SIGNED")
+        if "#ifdef SHIORIKRKR" in source.read_text():
+            flags.append("-DSHIORIKRKR")
+            print("Testing pinned Shiori XP3 and storage methods:",mode,flush=True)
         flags += shlex.split(os.environ.get("VM_CPPFLAGS",""))
         cmd = ["c++","-std=c++17","-O0","-pthread","-DTJS_TEXT_OUT_CRLF",
                "-D__STDC_CONSTANT_MACROS","-DUSE_UNICODE_FSTRING",
