@@ -1,0 +1,18 @@
+name: Archive input preflight
+on:
+  push:
+    branches: ['next/signed-archive-input']
+permissions:
+  contents: read
+jobs:
+  input:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: archive
+        run: |
+          set -eu
+          clang -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -fsanitize=undefined -ISources Sources/ArchiveInput.c tests/archive_input.c -o check
+          ./check
+          xcrun --sdk iphoneos clang -target arm64-apple-ios18.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -c Sources/ArchiveInput.c -o input.o
