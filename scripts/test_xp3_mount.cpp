@@ -434,4 +434,5 @@ int main() {
 #endif
     TVPClearXP3SegmentCache();
     TVPShutdownArchiveHandleCache();
+    return 0;
 }

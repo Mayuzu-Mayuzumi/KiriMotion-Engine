@@ -3,6 +3,9 @@
 #define KM_ARCHIVE_INPUT_H
 #include <stdint.h>
 #include <stddef.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 // Borrowed during a linked runtime's start call. Bytes are untrusted until
 // the runtime verifies the original signatures and authentication policy.
@@ -20,4 +23,7 @@ int km_archive_open_at(KMArchiveInput *input, int directory, const char *name);
 int km_archive_open(KMArchiveInput *input, const char *root);
 int km_archive_read(const KMArchiveFile *file, uint64_t offset, void *dst, size_t count);
 void km_archive_close(KMArchiveInput *input);
+#ifdef __cplusplus
+}
+#endif
 #endif

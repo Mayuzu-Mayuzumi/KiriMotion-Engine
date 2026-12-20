@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-#pragma once
+#ifndef KM_VERIFIED_TJS_STREAM_H
+#define KM_VERIFIED_TJS_STREAM_H
 #include <cstdint>
 #include <cstddef>
 #include <algorithm>
@@ -65,3 +66,4 @@ public:
     tjs_uint Write(const void*, tjs_uint) override { return 0; }
     void SetEndOfStorage() override { throw std::runtime_error("Read-only archive"); }
 };
+#endif
