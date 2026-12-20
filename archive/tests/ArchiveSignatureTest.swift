@@ -29,15 +29,29 @@ import Security
             try ArchiveSignature.verify(pair, trustedKey: publicKey)
         }
         try check(trusted)
+        func openThroughC(_ key: SecKey, _ expected: Int32) -> UnsafeMutableRawPointer? {
+            let der = SecKeyCopyExternalRepresentation(key, nil)! as Data
+            return der.withUnsafeBytes { (p: UnsafeRawBufferPointer) in
+                test_open(dir.path, p.bindMemory(to: UInt8.self).baseAddress, p.count, expected)
+            }
+        }
+        let stream = openThroughC(trusted, 0)!
+        test_read(stream, 0)
+        _ = openThroughC(SecKeyCopyPublicKey(key())!, -15)
+        _ = test_open(dir.path, nil, 0, -14)
         do { try check(SecKeyCopyPublicKey(key())!); fatalError() }
         catch ArchiveSignature.Failure.invalidSignature {}
         bytes[bytes.count-1] ^= 1
         try bytes.write(to: archive)
+        test_read(stream, 1)
+        _ = openThroughC(trusted, -15)
         do { try check(trusted); fatalError() }
         catch ArchiveSignature.Failure.invalidSignature {}
         try Data((text+"!").utf8).write(to: sidecar)
         do { try check(trusted); fatalError() }
         catch ArchiveSignature.Failure.malformed {}
+        _ = openThroughC(trusted, -15)
+        print("PASS: verified read across boundary, change after verification, no partial delivery")
         print("PASS: detached signature, wrong key, altered final chunk, malformed encoding")
     }
 }

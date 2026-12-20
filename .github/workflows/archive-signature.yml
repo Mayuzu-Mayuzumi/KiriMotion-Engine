@@ -1,7 +1,7 @@
 name: Detached signature preflight
 on:
   push:
-    branches: ['next/archive-signature-v1']
+    branches: ['next/archive-signature-v1', 'next/verified-archive-start']
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,7 @@ jobs:
         run: |
           set -eu
           clang -c Sources/ArchiveInput.c -o input.o
-          swiftc -import-objc-header Sources/ArchiveInput.h Sources/ArchiveSignature.swift tests/ArchiveSignatureTest.swift input.o -o verify
+          clang -ISources -Wall -Wextra -Werror -c tests/VerifiedReaderTest.c -o read.o
+          swiftc -Xcc -ISources -import-objc-header tests/VerifiedReaderTest.h Sources/ArchiveSignature.swift tests/ArchiveSignatureTest.swift input.o read.o -o verify
           ./verify
           xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header Sources/ArchiveInput.h -c Sources/ArchiveSignature.swift -o verify.o
