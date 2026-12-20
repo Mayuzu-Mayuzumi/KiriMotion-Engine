@@ -37,6 +37,12 @@ with tempfile.TemporaryDirectory() as td:
     cpp = Path(td) / "index.cpp"
     binary = Path(td) / "index"
     cpp.write_text(license_header + harness, encoding="utf-8")
+    if sys.argv[2:] == ["--verified"]:
+        subprocess.run(["c++", "-std=c++17", "-O1", "-DKM_TEST_VERIFIED",
+                        "-Iarchive/Sources", str(cpp), "-lz", "-L.", "-lFixture",
+                        "-Wl,-rpath," + str(Path.cwd()), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True)
+        sys.exit(0)
     subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1",
                     "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                     str(cpp), "-lz", "-o", str(binary)], check=True)

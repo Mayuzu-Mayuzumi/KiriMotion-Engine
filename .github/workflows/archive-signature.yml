@@ -18,3 +18,9 @@ jobs:
           swiftc -Xcc -ISources -import-objc-header tests/VerifiedReaderTest.h Sources/ArchiveSignature.swift tests/ArchiveSignatureTest.swift input.o read.o -o verify
           ./verify
           xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header Sources/ArchiveInput.h -c Sources/ArchiveSignature.swift -o verify.o
+      - name: Read generated signed startup through pinned standard XP3 parser
+        run: |
+          set -eu
+          curl -fLsS --retry 2 -o XP3Archive.cpp https://raw.githubusercontent.com/2468785842/krkr2/3ac366c439a142f1712ed3059cb80184cb102dbf/cpp/core/base/XP3Archive.cpp
+          swiftc -O -emit-library -import-objc-header archive/Sources/ArchiveInput.h archive/Sources/ArchiveSignature.swift archive/tests/SignFixture.swift archive/input.o -o libFixture.dylib
+          python3 scripts/test_standard_xp3_index.py XP3Archive.cpp --verified

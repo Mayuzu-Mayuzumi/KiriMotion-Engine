@@ -11,6 +11,10 @@
 #include <string>
 #include <vector>
 #include <zlib.h>
+#ifdef KM_TEST_VERIFIED
+#include "VerifiedArchive.h"
+extern "C" KMVerifiedArchive *km_test_signed_fixture(const uint8_t *, size_t);
+#endif
 using tjs_uint = uint32_t;
 using tjs_uint8 = uint8_t;
 using tjs_uint16 = uint16_t;
@@ -47,15 +51,28 @@ ttstr TVPStringFromBMPUnicode(const uint16_t* p, int len) {
     return name;
 }
 struct tTJSBinaryStream {
+#ifdef KM_TEST_VERIFIED
+    const KMVerifiedArchive *verified = nullptr;
+#endif
     std::vector<uint8_t> bytes;
     std::FILE* disk = nullptr; // borrowed from the test
     size_t pos=0;
     void SetPosition(uint64_t p) {
+#ifdef KM_TEST_VERIFIED
+        if (verified) { assert(p <= km_verified_length(verified)); pos = p; return; }
+#endif
         if (disk) { assert(std::fseek(disk, p, SEEK_SET) == 0); return; }
         if(p>bytes.size()) TVPThrowExceptionMessage(TVPReadError);
         pos=static_cast<size_t>(p);
     }
     void ReadBuffer(void* dst, size_t count) {
+#ifdef KM_TEST_VERIFIED
+        if (verified) {
+            if (km_verified_read(verified,pos,dst,count)) TVPThrowExceptionMessage(TVPReadError);
+            pos += count;
+            return;
+        }
+#endif
         if (disk) {
             if (std::fread(dst, 1, count, disk) != count) TVPThrowExceptionMessage(TVPReadError);
             return;
@@ -177,7 +194,17 @@ void checkStartupIndex(bool compressed) {
     append(sub, chunk("segm", segments));
     append(sub, chunk("adlr", hash));
     auto* stream = archive(chunk("File", sub), compressed, false, payload);
+#ifdef KM_TEST_VERIFIED
+    const uint8_t magic[] = {0x58,0x50,0x33,13,10,32,10,26,139,103,1};
+    std::copy(std::begin(magic),std::end(magic),stream->bytes.begin());
+    std::unique_ptr<KMVerifiedArchive,decltype(&km_verified_release)> handle(
+        km_test_signed_fixture(stream->bytes.data(),stream->bytes.size()),km_verified_release);
+    assert(handle);
+    stream->verified = handle.get();
+    stream->bytes.clear();
+#else
     const Bytes bytes = stream->bytes; // Init owns and deletes the stream.
+#endif
     tTVPXP3Archive parsed;
     parsed.Init(stream, 0, false);
     assert(parsed.ItemVector.size() == 1);
@@ -185,7 +212,11 @@ void checkStartupIndex(bool compressed) {
     assert(item.Name.value == name && item.OrgSize == expected.size());
     assert(item.ArcSize == stored && item.Segments.size() == 3);
     reader::tTJSBinaryStream file;
+#ifdef KM_TEST_VERIFIED
+    file.verified = handle.get();
+#else
     file.bytes = bytes;
+#endif
     reader::tTVPXP3Archive owner;
     owner.entry = "startup.tjs";
     owner.checksum = item.FileHash;
@@ -199,6 +230,9 @@ void checkStartupIndex(bool compressed) {
     reader::spdlog::reports.clear();
     assert(input.Read(result.data(), result.size()) == result.size());
     assert(result == expected);
+#ifdef KM_TEST_VERIFIED
+    std::cout<<"PASS: signed startup.tjs bytes and index, compressed="<<compressed<<"\n";
+#endif
     assert(reader::spdlog::reports == std::vector<std::string>{"match"});
     assert(adler32(1, result.data(), result.size()) == item.FileHash);
 }

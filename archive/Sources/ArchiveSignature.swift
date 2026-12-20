@@ -95,7 +95,7 @@ private final class VerifiedArchive {
 }
 
 @_cdecl("km_verified_open")
-func verifiedOpen(_ pair: UnsafePointer<KMArchiveInput>?, _ encoded: UnsafePointer<UInt8>?,
+public func verifiedOpen(_ pair: UnsafePointer<KMArchiveInput>?, _ encoded: UnsafePointer<UInt8>?,
                   _ size: Int, _ output: UnsafeMutablePointer<UnsafeMutableRawPointer?>?) -> Int32 {
     guard let output else { return -14 }
     output.pointee = nil
@@ -114,13 +114,13 @@ func verifiedOpen(_ pair: UnsafePointer<KMArchiveInput>?, _ encoded: UnsafePoint
 }
 
 @_cdecl("km_verified_length")
-func verifiedLength(_ handle: UnsafeRawPointer?) -> UInt64 {
+public func verifiedLength(_ handle: UnsafeRawPointer?) -> UInt64 {
     guard let handle else { return 0 }
     return Unmanaged<VerifiedArchive>.fromOpaque(handle).takeUnretainedValue().file.length
 }
 
 @_cdecl("km_verified_read")
-func verifiedRead(_ handle: UnsafeRawPointer?, _ offset: UInt64,
+public func verifiedRead(_ handle: UnsafeRawPointer?, _ offset: UInt64,
                   _ output: UnsafeMutableRawPointer?, _ count: Int) -> Int32 {
     guard let handle, (0...8388608).contains(count) else { return -17 }
     let archive = Unmanaged<VerifiedArchive>.fromOpaque(handle).takeUnretainedValue()
@@ -136,6 +136,6 @@ func verifiedRead(_ handle: UnsafeRawPointer?, _ offset: UInt64,
 }
 
 @_cdecl("km_verified_release")
-func verifiedRelease(_ handle: UnsafeMutableRawPointer?) {
+public func verifiedRelease(_ handle: UnsafeMutableRawPointer?) {
     if let handle { Unmanaged<VerifiedArchive>.fromOpaque(handle).release() }
 }
