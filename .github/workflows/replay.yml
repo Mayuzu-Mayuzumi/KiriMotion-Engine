@@ -1,0 +1,19 @@
+name: Session presentation checks
+on:
+  push:
+    branches: ['next/rotation-replay']
+    paths: ['replay/**', '.github/workflows/replay.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: replay
+        run: |
+          set -eu
+          swiftc -parse-as-library SessionPresentation.swift Test.swift -o replay-test
+          ./replay-test
+          xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -c SessionPresentation.swift -o session.o
