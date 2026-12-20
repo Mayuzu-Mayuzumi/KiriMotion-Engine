@@ -1,7 +1,7 @@
 name: Library folders checks
 on:
   push:
-    branches: ['next/reference-library']
+    branches: ['next/save-only-renderer']
     paths: ['library/**', '.github/workflows/library.yml']
 permissions:
   contents: read

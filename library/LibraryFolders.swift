@@ -16,28 +16,38 @@ struct LibraryFolders {
         guard attr[.type] as? FileAttributeType == .typeDirectory else { throw CocoaError(.fileWriteInvalidFileName) }
         return u
     }
-    private func record(_ id: UUID) throws -> URL {
-        try directory(documents, "GameData").appendingPathComponent(id.uuidString.lowercased() + ".json")
-    }
     @discardableResult
     func prepare(id: UUID, name: String, imported: Bool) throws -> URL {
         let key = id.uuidString.lowercased()
-        let target = try record(id)
         let save = try directory(directory(documents, "game-saves"), key)
+        // Only retire exact copies of our redundant v0.4.8 metadata.
+        let old = documents.appendingPathComponent("GameData", isDirectory: true)
+        let fm = FileManager.default
+        guard (try? fm.attributesOfItem(atPath: old.path)[.type] as? FileAttributeType) == .typeDirectory else { return save }
+        let file = old.appendingPathComponent(key + ".json")
         let info = ["name":name, "id":key, "source":imported ? "legacy-copy" : "folder-reference", "saves":"game-saves/" + key]
-        let data = try JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes])
-        if !FileManager.default.fileExists(atPath: target.path) {
-            try data.write(to: target, options: .withoutOverwriting)
+        if let attrs = try? fm.attributesOfItem(atPath: file.path),
+           attrs[.type] as? FileAttributeType == .typeRegular,
+           let expected = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted,.sortedKeys,.withoutEscapingSlashes]),
+           (attrs[.size] as? NSNumber)?.intValue == expected.count,
+           (try? Data(contentsOf: file)) == expected {
+            try? fm.removeItem(at: file)
         }
+        _ = rmdir(old.path) // Never recursively remove user files.
         return save
     }
-    func forget(_ id: UUID) throws {
-        let file = try record(id)
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: file.path),
-              try fm.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType == .typeRegular,
-              let info = try? JSONDecoder().decode([String:String].self, from: Data(contentsOf: file)),
-              info["id"] == id.uuidString.lowercased() else { return }
-        try fm.removeItem(at: file)
+}
+
+enum RenderChoice {
+    static let preference = "softwareCompositing"
+    static func launch<T>(software: Bool, _ run: () -> T) -> T {
+        guard software else { return run() }
+        let key = "SHIORIKRKR_RENDERER"
+        let saved = getenv(key).map { String(cString: $0) }
+        guard setenv(key, "software", 1) == 0 else { return run() }
+        defer {
+            if let saved { setenv(key, saved, 1) } else { unsetenv(key) }
+        }
+        return run()
     }
 }
