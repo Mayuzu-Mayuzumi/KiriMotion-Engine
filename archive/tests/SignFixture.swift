@@ -35,10 +35,17 @@ private func makeFixture(_ bytes: Data, changeLastByte: Bool) -> UnsafeMutableRa
         let key = SecKeyCreateRandomKey(attrs as CFDictionary, nil)!
         let sig = SecKeyCreateSignature(key, .rsaSignatureMessagePSSSHA256, bytes as CFData, nil)! as Data
         let sidecar = "-- SIGNATURE - SHA256/PSS/RSA --\r\n" + sig.base64EncodedString() + "\r\n"
-        try bytes.write(to: dir.appendingPathComponent("data.xp3"))
-        try Data(sidecar.utf8).write(to: dir.appendingPathComponent("data.xp3.sig"))
+        let source = dir.appendingPathComponent("source", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+        try bytes.write(to: source.appendingPathComponent("data.xp3"))
+        try Data(sidecar.utf8).write(to: source.appendingPathComponent("data.xp3.sig"))
+        let store = GameImport(base: dir.appendingPathComponent("imports", isDirectory: true))
+        let id = UUID()
+        _ = try store.install(from: source, id: id, progress: Progress(totalUnitCount: -1))
+        try FileManager.default.removeItem(at: source)
+        let installed = try store.open(id).root
         var pair = KMArchiveInput()
-        guard km_archive_open(&pair, dir.path) == 0 else { return nil }
+        guard km_archive_open(&pair, installed.path) == 0 else { return nil }
         defer { km_archive_close(&pair) }
         let der = SecKeyCopyExternalRepresentation(SecKeyCopyPublicKey(key)!,nil)! as Data
         var handle: UnsafeMutableRawPointer?
@@ -48,7 +55,7 @@ private func makeFixture(_ bytes: Data, changeLastByte: Bool) -> UnsafeMutableRa
         guard rc == 0, let handle else { return nil }
         if changeLastByte {
             do {
-                let file = try FileHandle(forWritingTo: dir.appendingPathComponent("data.xp3"))
+                let file = try FileHandle(forWritingTo: installed.appendingPathComponent("data.xp3"))
                 defer { try? file.close() }
                 try file.seek(toOffset: UInt64(bytes.count - 1))
                 try file.write(contentsOf: Data([0x56]))

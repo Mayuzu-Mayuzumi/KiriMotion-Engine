@@ -1,7 +1,7 @@
 name: Detached signature preflight
 on:
   push:
-    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch', 'next/verified-xp3-storage']
+    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch', 'next/verified-xp3-storage', 'next/local-game-import']
 permissions:
   contents: read
 jobs:
@@ -12,6 +12,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Import generated folders and compile the iOS import UI
+        working-directory: archive
+        run: |
+          set -eu
+          swiftc -parse-as-library Sources/GameImport.swift tests/GameImportTest.swift -o test-import
+          ./test-import
+          xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -O -whole-module-optimization -c Sources/GameImport.swift Sources/GameImportView.swift -o import-ios.o
+          lipo import-ios.o -verify_arch arm64
       - working-directory: archive
         run: |
           set -eu
@@ -27,7 +35,7 @@ jobs:
           echo '2ce946d7f76dbbc80ab7a9f49b0b9d689ff5d669997d387230ed01f309127990  upstream.tar.gz' | shasum -a 256 -c -
           mkdir upstream
           tar -xf upstream.tar.gz -C upstream --strip-components=1
-          swiftc -O -emit-library -import-objc-header archive/Sources/ArchiveInput.h archive/Sources/ArchiveSignature.swift archive/tests/SignFixture.swift archive/input.o -o libFixture.dylib
+          swiftc -O -emit-library -import-objc-header archive/Sources/ArchiveInput.h archive/Sources/ArchiveSignature.swift archive/Sources/GameImport.swift archive/tests/SignFixture.swift archive/input.o -o libFixture.dylib
           python3 scripts/test_standard_xp3_index.py upstream/cpp/core/base/XP3Archive.cpp --verified
       - name: Prepare the pinned host storage and bytecode loader
         run: |
