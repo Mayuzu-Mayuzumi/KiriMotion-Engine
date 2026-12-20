@@ -1,0 +1,19 @@
+name: Library folders checks
+on:
+  push:
+    branches: ['next/reference-library']
+    paths: ['library/**', '.github/workflows/library.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: library
+        run: |
+          set -eu
+          swiftc -parse-as-library LibraryFolders.swift Test.swift -o library-test
+          ./library-test
+          xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -c LibraryFolders.swift -o session.o
