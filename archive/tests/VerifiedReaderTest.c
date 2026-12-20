@@ -17,6 +17,8 @@ void *test_open(const char *root, const uint8_t *key, size_t n, int expected) {
 
 // Read past the last block boundary after the original descriptors have closed.
 void test_read(void *stream, int changed) {
+    assert(km_verified_status(NULL) == -16);
+    assert(km_verified_status(stream) == 0);
     uint64_t length = km_verified_length(stream);
     assert(length == 1048583);
     assert(!km_verified_read(stream,length,NULL,0));
@@ -27,6 +29,7 @@ void test_read(void *stream, int changed) {
     assert(km_verified_read(stream,0,buf,8388609) == -17);
     int result = km_verified_read(stream,length-sizeof buf,buf,sizeof buf);
     assert(result == (changed ? -18 : 0));
+    assert(km_verified_status(stream) == result);
     for (size_t i=0; i<sizeof buf; i++) assert(buf[i] == (changed ? 0 : 'A'));
     if (changed) {
         // A different cursor reading an unchanged block must fail as well.

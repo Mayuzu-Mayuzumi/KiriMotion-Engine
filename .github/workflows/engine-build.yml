@@ -87,6 +87,8 @@ jobs:
           python3 scripts/fix_standard_bytecode_stream.py "$ROOT"
           python3 scripts/fix_standard_xp3_index.py "$ROOT" --check
           python3 scripts/fix_standard_xp3_index.py "$ROOT"
+          python3 scripts/bind_xp3_streams.py "$ROOT" --check
+          python3 scripts/bind_xp3_streams.py "$ROOT"
           python3 scripts/fix_standard_text_stream.py "$ROOT" --check
           python3 scripts/add_script_diagnostics.py "$ROOT" --check
           python3 scripts/fix_standard_text_stream.py "$ROOT"

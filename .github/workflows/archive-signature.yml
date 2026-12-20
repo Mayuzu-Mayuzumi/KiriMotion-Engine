@@ -1,7 +1,7 @@
 name: Detached signature preflight
 on:
   push:
-    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm']
+    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation']
 permissions:
   contents: read
 jobs:
@@ -29,7 +29,7 @@ jobs:
           tar -xf upstream.tar.gz -C upstream --strip-components=1
           swiftc -O -emit-library -import-objc-header archive/Sources/ArchiveInput.h archive/Sources/ArchiveSignature.swift archive/tests/SignFixture.swift archive/input.o -o libFixture.dylib
           python3 scripts/test_standard_xp3_index.py upstream/cpp/core/base/XP3Archive.cpp --verified
-      - name: Execute both generated signed XP3 fixtures in native TJS2
+      - name: Run native XP3 cache regression and signed TJS2 startup
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -50,3 +50,31 @@ jobs:
             -D__STDC_CONSTANT_MACROS -DTJS_TEXT_OUT_CRLF -DUSE_UNICODE_FSTRING \
             -c scripts/test_vm_cursor.cpp -o cursor-ios.o
           lipo cursor-ios.o -verify_arch arm64
+      - name: Compile signed native XP3 mount and validate pinned host source
+        run: |
+          set -eu
+          mkdir mount
+          PYTHONPATH=scripts python3 - <<'PY'
+          from test_xp3_mount import Path, prepare
+          from bind_xp3_streams import bind
+          d = Path('mount')
+          prepare(Path('upstream/cpp/core/base'), d)
+          h, c = d/'XP3Archive.h', d/'XP3Archive.cpp'
+          header, source = bind(h.read_text(), c.read_text(), True)
+          h.write_text(header)
+          c.write_text(source)
+          PY
+          xcrun --sdk iphoneos clang++ -std=c++17 -target arm64-apple-ios18.0 \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -Imount -Iarchive/Sources -Iupstream/cpp/core/tjs2 -isystem "$(brew --prefix)/include" \
+            -D__STDC_CONSTANT_MACROS -DTJS_TEXT_OUT_CRLF -DUSE_UNICODE_FSTRING \
+            -DSPDLOG_COMPILED_LIB -DSPDLOG_FMT_EXTERNAL -DKM_TEST_MOUNT_SIGNED \
+            -c scripts/test_xp3_mount.cpp -o mount-ios.o
+          lipo mount-ios.o -verify_arch arm64
+          curl -fLsS --retry 2 -o shiori.diff https://raw.githubusercontent.com/OWCramer/KiriKit/c1393f79f669cbe801c71af08ff6e8ed8ab5e72d/Scripts/krkr2/patches/krkr2/shiori.patch
+          echo 'e3cf453903365f37549ed4c40443df8fc29e359444fe679f57afa9f57b774403  shiori.diff' | shasum -a 256 -c -
+          git apply --directory=upstream --include='upstream/cpp/core/base/XP3Archive.*' shiori.diff
+          grep -q SHIORIKRKR upstream/cpp/core/base/XP3Archive.cpp
+          python3 scripts/fix_standard_xp3_index.py upstream
+          python3 scripts/bind_xp3_streams.py upstream --verified --check
+          python3 scripts/bind_xp3_streams.py upstream

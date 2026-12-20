@@ -78,6 +78,12 @@ private final class VerifiedArchive {
     private let lock = NSLock()
     private var failure: Int32 = 0
 
+    func status() -> Int32 {
+        lock.lock()
+        defer { lock.unlock() }
+        return failure
+    }
+
     func copy(_ start: UInt64, _ count: Int, into output: UnsafeMutableRawPointer) -> Int32 {
         lock.lock()
         defer { lock.unlock() }
@@ -137,6 +143,12 @@ public func verifiedOpen(_ pair: UnsafePointer<KMArchiveInput>?, _ encoded: Unsa
 public func verifiedLength(_ handle: UnsafeRawPointer?) -> UInt64 {
     guard let handle else { return 0 }
     return Unmanaged<VerifiedArchive>.fromOpaque(handle).takeUnretainedValue().file.length
+}
+
+@_cdecl("km_verified_status")
+public func verifiedStatus(_ handle: UnsafeRawPointer?) -> Int32 {
+    guard let handle else { return -16 }
+    return Unmanaged<VerifiedArchive>.fromOpaque(handle).takeUnretainedValue().status()
 }
 
 @_cdecl("km_verified_read")

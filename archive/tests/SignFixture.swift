@@ -15,6 +15,16 @@ public func largeFixture(_ change: Int32) -> UnsafeMutableRawPointer? {
     return makeFixture(Data(repeating: 0x55, count: 8388609), changeLastByte: change != 0)
 }
 
+// Append a separate block outside the XP3 payload to exercise revocation
+// while a reader from the first block is still live.
+@_cdecl("km_test_changed_mount")
+public func changedMount(_ p: UnsafePointer<UInt8>, _ n: Int) -> UnsafeMutableRawPointer? {
+    guard n > 0, n <= 1048576 else { return nil }
+    var bytes = Data(bytes: p, count: n)
+    bytes.append(Data(repeating: 0x55, count: 65537 - (n % 65536)))
+    return makeFixture(bytes, changeLastByte: true)
+}
+
 private func makeFixture(_ bytes: Data, changeLastByte: Bool) -> UnsafeMutableRawPointer? {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     do {

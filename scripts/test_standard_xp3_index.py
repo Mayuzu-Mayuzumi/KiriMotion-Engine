@@ -54,6 +54,10 @@ with tempfile.TemporaryDirectory() as td:
         subprocess.run(["c++", "-std=c++17", "-O1", *flags, str(cpp), "-lz",
                         *libraries, "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True, timeout=90)
+        if opts.tjs_root:
+            from test_xp3_mount import compile_mounts
+            compile_mounts(Path(sys.argv[1]).resolve().parent, Path(td).resolve(),
+                           opts.tjs_root.resolve(), libraries, opts.verified)
         sys.exit(0)
     subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1",
                     "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
