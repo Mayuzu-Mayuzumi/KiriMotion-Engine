@@ -25,7 +25,7 @@ import Foundation
             let px = GameViewport.fit(screen, in: CGSize(width: size.width*3, height: size.height*3))
             precondition(abs(r.midX-size.width/2)<0.01 && abs(r.midY-size.height/2)<0.01)
             precondition(abs(r.width/r.height-16.0/9.0)<0.001)
-            precondition(!r.contains(.zero))
+            precondition(!r.contains(CGPoint.zero))
             for f: CGFloat in [0, 0.25, 0.5, 1] {
                 precondition(abs((r.minX+f*r.width)*3-(px.minX+f*px.width))<0.01)
                 precondition(abs((r.minY+f*r.height)*3-(px.minY+f*px.height))<0.01)
