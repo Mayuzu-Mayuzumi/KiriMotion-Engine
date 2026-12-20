@@ -42,6 +42,20 @@ struct StartupJournal {
         try? file.write(contentsOf: Data((line + "\n").utf8))
     }
 
+    // Include only bounded numeric diagnostics from this launch.
+    func frameSummary() -> String {
+        let lines = report(previousSession: false).split(separator: "\n")
+        func flag(_ stage: String, _ zero: String, _ one: String) -> String {
+            guard let line = lines.last(where: { $0.hasPrefix("host ") && $0.contains(" stage=" + stage + " value=") }) else { return "unknown" }
+            if line.hasSuffix(" value=1") { return one }
+            if line.hasSuffix(" value=0") { return zero }
+            return "unknown"
+        }
+        let request = flag("software_requested", "default", "software")
+        let frame = flag("first_frame_cpu", "texture", "cpu")
+        return "Render request=" + request + " first_frame=" + frame
+    }
+
     func report(previousSession: Bool) -> String {
         guard let data = load(previousSession ? previous : current) else {
             return "起動診断がありません。"
