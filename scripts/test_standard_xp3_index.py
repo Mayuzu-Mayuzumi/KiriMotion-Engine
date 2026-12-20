@@ -37,11 +37,23 @@ with tempfile.TemporaryDirectory() as td:
     cpp = Path(td) / "index.cpp"
     binary = Path(td) / "index"
     cpp.write_text(license_header + harness, encoding="utf-8")
-    if sys.argv[2:] == ["--verified"]:
-        subprocess.run(["c++", "-std=c++17", "-O1", "-DKM_TEST_VERIFIED",
-                        "-Iarchive/Sources", str(cpp), "-lz", "-L.", "-lFixture",
-                        "-Wl,-rpath," + str(Path.cwd()), "-o", str(binary)], check=True)
-        subprocess.run([str(binary)], check=True)
+    if len(sys.argv) > 2:
+        import argparse
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--verified", action="store_true")
+        parser.add_argument("--tjs-root", type=Path)
+        opts = parser.parse_args(sys.argv[2:])
+        flags, libraries = [], []
+        if opts.verified:
+            flags.extend(["-DKM_TEST_VERIFIED", "-Iarchive/Sources"])
+            libraries.extend(["-L.", "-lFixture", "-Wl,-rpath," + str(Path.cwd())])
+        if opts.tjs_root:
+            from build_test_tjs import build_vm
+            flags.extend(["-DKM_TEST_TJS", "-I" + str(Path(__file__).resolve().parent)])
+            libraries.extend(build_vm(opts.tjs_root.resolve(), Path(td).resolve()))
+        subprocess.run(["c++", "-std=c++17", "-O1", *flags, str(cpp), "-lz",
+                        *libraries, "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True, timeout=90)
         sys.exit(0)
     subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1",
                     "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",

@@ -11,6 +11,9 @@
 #include <string>
 #include <vector>
 #include <zlib.h>
+#ifdef KM_TEST_TJS
+#include "test_startup_vm.h"
+#endif
 #ifdef KM_TEST_VERIFIED
 #include "VerifiedArchive.h"
 extern "C" KMVerifiedArchive *km_test_signed_fixture(const uint8_t *, size_t);
@@ -272,12 +275,22 @@ Bytes makeEntry(Bytes& payload, const std::u16string& name, const Bytes& expecte
     return chunk("File", sub);
 }
 
-void checkPairedIndex(bool compressed, bool useDisk) {
+void checkPairedIndex(bool compressed, bool useDisk, bool runScripts = false) {
     Bytes index, payload;
     const std::u16string names[] = {u"startup.tjs",u"system/initialize.tjs"};
     Bytes expected[] = {Bytes(1300, 'A'), Bytes(27180, 'B')};
     for (auto& data : expected)
         for (size_t j=0; j<data.size(); ++j) data[j] += j%26;
+    if (runScripts) {
+        const std::string sources[] = {
+            "global.kmResult = 6; Scripts.execStorage(\"system/initialize.tjs\"); global.kmResult += 1;\n",
+            "global.kmResult *= 7;\n"
+        };
+        for (int i : {0,1}) {
+            std::fill(expected[i].begin(), expected[i].end(), ' ');
+            std::copy(sources[i].begin(), sources[i].end(), expected[i].begin());
+        }
+    }
     append(index,makeEntry(payload,names[1],expected[1]));
     for (int i=0;i<3218;++i) {
         auto n=std::to_string(i);
@@ -288,6 +301,18 @@ void checkPairedIndex(bool compressed, bool useDisk) {
     reader::tTJSBinaryStream file;
     std::unique_ptr<std::FILE, int (*)(std::FILE*)> backing(
         useDisk ? std::tmpfile() : nullptr, &std::fclose);
+#ifdef KM_TEST_VERIFIED
+    std::unique_ptr<KMVerifiedArchive,decltype(&km_verified_release)> signedInput(
+        nullptr,km_verified_release);
+    if (runScripts) {
+        const uint8_t magic[] = {0x58,0x50,0x33,13,10,32,10,26,139,103,1};
+        std::copy(std::begin(magic),std::end(magic),stream->bytes.begin());
+        signedInput.reset(km_test_signed_fixture(stream->bytes.data(),stream->bytes.size()));
+        assert(signedInput);
+        stream->verified = file.verified = signedInput.get();
+        stream->bytes.clear();
+    } else
+#endif
     if (useDisk) {
         assert(backing);
         auto* fp = backing.get();
@@ -303,7 +328,9 @@ void checkPairedIndex(bool compressed, bool useDisk) {
     tTVPXP3Archive parsed;
     parsed.Init(stream,0,false);
     assert(parsed.Count==3220 && parsed.ItemVector.size()==3220);
-    for(int i: {0,1,0}) {
+    auto readItem = [&](const std::u16string& name) {
+        const int i = name == names[0] ? 0 : 1;
+        assert(name == names[i]);
         auto it=std::find_if(parsed.ItemVector.begin(),parsed.ItemVector.end(),
             [&](const auto& item){return item.Name.value==names[i];});
         assert(it!=parsed.ItemVector.end());
@@ -326,7 +353,16 @@ void checkPairedIndex(bool compressed, bool useDisk) {
         assert(result == expected[i]);
         assert(reader::spdlog::reports == std::vector<std::string>{"match"});
         assert(adler32(1, result.data(), result.size()) == item.FileHash);
+        return result;
+    };
+#ifdef KM_TEST_TJS
+    if (runScripts) {
+        runStartupVM(readItem);
+        std::cout << "PASS: VM read both members, compressed index=" << compressed << "\n";
+        return;
     }
+#endif
+    for (int i : {0,1,0}) readItem(names[i]);
     std::cout<<"PASS: 3220 entries, startup/init/startup, compressed index="<<compressed<<", disk="<<useDisk<<"\n";
 
 }
@@ -368,6 +404,9 @@ int main() {
         checkPairedIndex(false, disk);
         checkPairedIndex(true, disk);
     }
+#ifdef KM_TEST_TJS
+    for (bool compressed : {false,true}) checkPairedIndex(compressed,false,true);
+#endif
     checkStartupIndex(false);
     checkStartupIndex(true);
     good(false); good(true); good_continuation();

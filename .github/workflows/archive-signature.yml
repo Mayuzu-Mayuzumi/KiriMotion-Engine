@@ -1,15 +1,17 @@
 name: Detached signature preflight
 on:
   push:
-    branches: ['next/archive-signature-v1', 'next/verified-archive-start']
+    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm']
 permissions:
   contents: read
 jobs:
   validate:
     runs-on: macos-15
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - working-directory: archive
         run: |
           set -eu
@@ -21,6 +23,21 @@ jobs:
       - name: Read generated signed startup through pinned standard XP3 parser
         run: |
           set -eu
-          curl -fLsS --retry 2 -o XP3Archive.cpp https://raw.githubusercontent.com/2468785842/krkr2/3ac366c439a142f1712ed3059cb80184cb102dbf/cpp/core/base/XP3Archive.cpp
+          curl -fLsS --retry 2 -o upstream.tar.gz https://codeload.github.com/2468785842/krkr2/tar.gz/3ac366c439a142f1712ed3059cb80184cb102dbf
+          echo '2ce946d7f76dbbc80ab7a9f49b0b9d689ff5d669997d387230ed01f309127990  upstream.tar.gz' | shasum -a 256 -c -
+          mkdir upstream
+          tar -xf upstream.tar.gz -C upstream --strip-components=1
           swiftc -O -emit-library -import-objc-header archive/Sources/ArchiveInput.h archive/Sources/ArchiveSignature.swift archive/tests/SignFixture.swift archive/input.o -o libFixture.dylib
-          python3 scripts/test_standard_xp3_index.py XP3Archive.cpp --verified
+          python3 scripts/test_standard_xp3_index.py upstream/cpp/core/base/XP3Archive.cpp --verified
+      - name: Execute both generated signed XP3 fixtures in native TJS2
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          set -eu
+          brew install bison boost fmt spdlog oniguruma
+          brew list --versions bison boost fmt spdlog oniguruma
+          export PATH="$(brew --prefix bison)/bin:$PATH"
+          export VM_CPPFLAGS="-I$(brew --prefix)/include -DSPDLOG_COMPILED_LIB -DSPDLOG_FMT_EXTERNAL"
+          export VM_LIBS="-L$(brew --prefix)/lib -lspdlog -lfmt -lonig -pthread"
+          python3 scripts/test_standard_xp3_index.py upstream/cpp/core/base/XP3Archive.cpp --verified --tjs-root upstream/cpp/core/tjs2
