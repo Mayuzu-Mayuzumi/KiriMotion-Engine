@@ -5,7 +5,7 @@ import Foundation
 /// Never use it as a signature, authorization decision or script override.
 struct GameImport: Sendable {
     let base: URL
-    private let fm = FileManager.default
+    private var fm: FileManager { FileManager.default }
 
     static let local: GameImport = {
         let store = GameImport(base: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -161,10 +161,15 @@ struct GameImport: Sendable {
 
     func open(_ id: UUID) throws -> (root: URL, receipt: Receipt) {
         let directory = folder(id)
+        try check(nil)
         let root = directory.appendingPathComponent("game", isDirectory: true)
         let file = directory.appendingPathComponent("receipt.json")
+        let dirInfo = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        let fileInfo = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard dirInfo.isDirectory == true, dirInfo.isSymbolicLink != true,
+              fileInfo.isRegularFile == true, fileInfo.isSymbolicLink != true else { throw Failure.missing }
         let receipt = try JSONDecoder().decode(Receipt.self, from: Data(contentsOf: file))
-        guard receipt.version == 1, receipt.id == id,
+        guard receipt.version == 1, receipt.id == id, receipt.files > 0,
               try inventory(root) == receipt.entries else { throw Failure.missing }
         return (root, receipt)
     }

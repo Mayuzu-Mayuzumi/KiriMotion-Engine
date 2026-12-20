@@ -16,9 +16,9 @@ jobs:
         working-directory: archive
         run: |
           set -eu
-          swiftc -parse-as-library Sources/GameImport.swift tests/GameImportTest.swift -o test-import
+          swiftc -warnings-as-errors -parse-as-library Sources/GameImport.swift tests/GameImportTest.swift -o test-import
           ./test-import
-          xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -O -whole-module-optimization -c Sources/GameImport.swift Sources/GameImportView.swift -o import-ios.o
+          xcrun --sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios18.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -warnings-as-errors -O -whole-module-optimization -c Sources/GameImport.swift Sources/GameImportView.swift -o import-ios.o
           lipo import-ios.o -verify_arch arm64
       - working-directory: archive
         run: |

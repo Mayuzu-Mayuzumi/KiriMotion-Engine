@@ -56,6 +56,17 @@ import Foundation
         let reopened = try GameImport(base: base).open(id)
         precondition(reopened.receipt.id == id && reopened.root == original)
         print("PASS: coordinated import, nested files, receipts, cancellation, link rejection and offline reopen")
+        let receipt = original.deletingLastPathComponent().appendingPathComponent("receipt.json")
+        let originalReceipt = try Data(contentsOf: receipt)
+        try Data("incomplete".utf8).write(to: receipt)
+        reject { _ = try store.open(id) }
+        try originalReceipt.write(to: receipt)
+        let other = UUID()
+        let misplaced = base.appendingPathComponent(other.uuidString.lowercased())
+        try fm.createSymbolicLink(at: misplaced, withDestinationURL: original.deletingLastPathComponent())
+        reject { _ = try store.open(other) }
+        try fm.removeItem(at: misplaced)
+        _ = try store.open(id)
         let signature = original.appendingPathComponent("data.xp3.sig")
         try fm.removeItem(at: signature)
         reject { _ = try store.open(id) }
