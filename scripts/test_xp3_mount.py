@@ -58,7 +58,15 @@ def linked_fixture(script, init):
     entries = [("assets/inconsistent.bin",b"test"),("startup.tjs",script),
                ("system/initialize.tjs",init),
                ("story/start.ks",b"start"), ("story/title.ks",b"title")]
-    entries.extend(("assets/%04d.bin"%i,struct.pack("<I",i)) for i in range(3215))
+    # Short scripts with a non-ASCII literal can look like a legacy western
+    # code page to a statistical detector. Check the VM value, not just length.
+    template = 'global.kmLabel = "{}"; global.kmResult = 6; Scripts.execStorage("system/initialize.tjs"); global.kmResult += 1;'
+    for charset, word in (("utf-8","空"),("cp932","北"),("utf-16le","駅"),("utf-16be","朝")):
+        bom = {"utf-16le":b"\xff\xfe", "utf-16be":b"\xfe\xff"}.get(charset,b"")
+        entries.append(("cases/"+charset+".tjs",bom+template.format(word).encode(charset)))
+    bad = b'global.kmPartial = 1;'.ljust(604) + b"\0"
+    entries.append(("cases/startup.tjs",bad.ljust(1300)))
+    entries.extend(("assets/%04d.bin"%i,struct.pack("<I",i)) for i in range(3220-len(entries)))
     for i,(name,source) in enumerate(entries):
         packed = zlib.compress(source)
         extra = int(i == 0)
@@ -87,6 +95,20 @@ def prepare(src, work, mode="baseline"):
     def block(s, start, end):
         a = s.index(start)
         return s[a:s.index(end,a)]
+    # Compile the same read-side text and binary factories as the device
+    # build. Keep unrelated platform services and write streams out of the VM.
+    from fix_standard_text_stream import transform as fix_text
+    reader = fix_text((src/"TextStream.cpp").read_text())
+    binary = (src/"BinaryStream.cpp").read_text()
+    (work/"BinaryStream.h").write_bytes((src/"BinaryStream.h").read_bytes())
+    (work/"native_read.inc").write_text(
+        binary[:binary.index('#include "tjsCommHead.h"')] +
+        block(binary,"tTJSBinaryStream *TVPCreateBinaryStreamForRead(",
+              "tTJSBinaryStream *TVPCreateBinaryStreamForWrite(") +
+        block(reader,"static std::string G_DefaultReadEncoding", "class tTVPTextWriteStream") +
+        block(reader,"iTJSTextReadStream *TVPCreateTextStreamForRead(",
+              "iTJSTextWriteStream *TVPCreateTextStreamForWrite(") +
+        reader[reader.index("void TVPSetDefaultReadEncoding("):])
     # Exercise the engine storage implementation up to the script bindings.
     (work/"archive_bases.inc").write_text(
         storage[:storage.index('#include "tjsCommHead.h"')] +
@@ -123,8 +145,10 @@ def prepare(src, work, mode="baseline"):
     import os
     sizes = os.environ.get("XP3_FIXTURE_PACKED","600,9000")
     a, b = map(int,sizes.split(","))
-    startup = padded_script(b'global.kmResult = 6; Scripts.execStorage("system/initialize.tjs"); global.kmResult += 1;',1300,a)
-    init = padded_script(b"global.kmResult *= 7;",27180,b)
+    startup = padded_script(('global.kmResult = 6; Scripts.execStorage("system/initialize.tjs"); '
+                             'global.kmResult += (global.kmWord == "始発" ? 1 : 0);'
+                             ).encode("utf-8-sig"),1300,a)
+    init = padded_script('global.kmWord = "始発"; global.kmResult *= 7;'.encode("utf-8-sig"),27180,b)
     for label,data in (("linkedStartup",startup),("linkedInit",init),
                        ("linkedArchive",linked_fixture(startup,init))):
         packed = zlib.compress(data)

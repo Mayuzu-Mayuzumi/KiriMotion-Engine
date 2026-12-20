@@ -31,12 +31,15 @@ class TransformTests(unittest.TestCase):
     def test_strict_encoding_fallback(self):
         result = fix.transform(self.original)
         self.assertNotIn('encoding = "ASCII";', result[result.index('if(encoding == "SHIFT_JIS")'):result.index('return encoding;')])
-        start = result.index("if(bomSize == 0 &&")
+        start = result.index("const bool autoPair =")
         end = result.index("if(encoding.empty())", start)
         section = result[start:end]
         utf8 = section.index('strict("UTF-8")')
         cp932 = section.index('strict("CP932")')
         self.assertLess(utf8, cp932)
+        self.assertLess(section.index("if(prefer && strict(requested, true))"), utf8)
+        self.assertIn("KMExplicitReadEncoding && bomSize == 0", section)
+        self.assertIn("std::find(raw.begin(), raw.end(), 0) == raw.end()", section)
         self.assertIn('encoding == "WINDOWS-1252"', section)
         self.assertIn("asciiMismatch || encoding.empty()", section)
         self.assertIn('const bool asciiMismatch = encoding == "ASCII" && std::any_of', result)

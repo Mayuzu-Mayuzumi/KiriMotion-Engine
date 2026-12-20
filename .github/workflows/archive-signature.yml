@@ -1,7 +1,7 @@
 name: Detached signature preflight
 on:
   push:
-    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch', 'next/verified-xp3-storage', 'next/local-game-import', 'next/standard-index-diagnostics', 'next/verified-xp3-set']
+    branches: ['next/archive-signature-v1', 'next/verified-archive-start', 'next/signed-startup-vm', 'next/xp3-mount-isolation', 'next/native-storage-dispatch', 'next/verified-xp3-storage', 'next/local-game-import', 'next/standard-index-diagnostics', 'next/verified-xp3-set', 'next/native-xp3-text']
 permissions:
   contents: read
 jobs:
@@ -45,7 +45,7 @@ jobs:
           set -eu
           curl -fLsS --retry 2 -o shiori.diff https://raw.githubusercontent.com/OWCramer/KiriKit/c1393f79f669cbe801c71af08ff6e8ed8ab5e72d/Scripts/krkr2/patches/krkr2/shiori.patch
           echo 'e3cf453903365f37549ed4c40443df8fc29e359444fe679f57afa9f57b774403  shiori.diff' | shasum -a 256 -c -
-          git apply --directory=upstream --include='upstream/cpp/core/base/XP3Archive.*' --include='upstream/cpp/core/base/StorageIntf.*' --include='upstream/cpp/core/base/ScriptMgnIntf.cpp' shiori.diff
+          git apply --directory=upstream --include='upstream/cpp/core/base/XP3Archive.*' --include='upstream/cpp/core/base/StorageIntf.*' --include='upstream/cpp/core/base/ScriptMgnIntf.cpp' --include='upstream/cpp/core/base/TextStream.cpp' --include='upstream/cpp/core/base/BinaryStream.*' shiori.diff
           grep -q SHIORIKRKR upstream/cpp/core/base/XP3Archive.cpp
           python3 scripts/fix_standard_bytecode_stream.py upstream
       - name: Exercise linked XP3 startup with Shiori storage and TVPExecuteStorage
@@ -54,11 +54,11 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: |
           set -eu
-          brew install bison boost fmt spdlog oniguruma
-          brew list --versions bison boost fmt spdlog oniguruma
+          brew install bison boost fmt spdlog oniguruma uchardet
+          brew list --versions bison boost fmt spdlog oniguruma uchardet
           export PATH="$(brew --prefix bison)/bin:$PATH"
           export VM_CPPFLAGS="-I$(brew --prefix)/include -DSPDLOG_COMPILED_LIB -DSPDLOG_FMT_EXTERNAL"
-          export VM_LIBS="-L$(brew --prefix)/lib -lspdlog -lfmt -lonig -pthread"
+          export VM_LIBS="-L$(brew --prefix)/lib -lspdlog -lfmt -lonig -luchardet -lboost_locale -liconv -pthread"
           python3 scripts/test_standard_xp3_index.py upstream/cpp/core/base/XP3Archive.cpp --verified --tjs-root upstream/cpp/core/tjs2
       - name: Compile the verified TJS2 stream against the iPhoneOS SDK
         run: |

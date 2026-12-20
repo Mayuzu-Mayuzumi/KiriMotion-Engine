@@ -59,7 +59,7 @@ jobs:
           from pathlib import Path
           source = Path("combined/cpp/core/base/TextStream.cpp").read_text()
           start = source.index("            auto strict = [&]")
-          end = source.index('            if(strict("UTF-8"))', start)
+          end = source.index("            const char *requested =", start)
           body = source[start:end]
           gate = next(line for line in source.splitlines() if "const bool asciiMismatch =" in line).strip()
           Path("encoding-test.cpp").write_text(r'''

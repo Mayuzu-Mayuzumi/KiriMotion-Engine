@@ -16,12 +16,17 @@
 #include <vector>
 #include <stdexcept>
 #include <zlib.h>
+#include <iconv.h>
+#include <uchardet/uchardet.h>
+#include <boost/locale/encoding.hpp>
+#include <boost/locale/encoding_utf.hpp>
+#include <optional>
 #ifdef NDEBUG
 #error "Mount tests require assertions"
 #endif
 
 // Platform services not initialized by the standalone VM.
-enum { TVPReadError=1, TVPUncompressionFailed, TVPInsufficientMemory,
+enum { TVPUnsupportedCipherMode=0, TVPReadError=1, TVPUncompressionFailed, TVPInsufficientMemory,
        TVPWriteError, TVPCannotUnbindXP3EXE, TVPInfoDoneWithContains,
        TVPInfoTryingToReadXp3VirtualFileSystemInformationFrom,
        TVPSpecifiedStorageHadBeenProtected, TVPStorageInArchiveNotFound,
@@ -58,44 +63,25 @@ Bytes read(tTVPArchive& archive, const std::u16string& name) {
 
 static TJS::tTJS* TVPScriptEngine = nullptr;
 static unsigned binaryOpens, textOpens;
-static const std::u16string prefix = u"file://./test/data.xp3>";
-static std::u16string memberKey(const ttstr& place) {
-    std::u16string name(place.c_str());
-    if(name.find(prefix)!=0) throw std::runtime_error("unexpected storage");
-    return name.substr(prefix.size());
-}
-static tTJSBinaryStream* TVPCreateBinaryStreamForRead(const ttstr& place,const tjs_char*) {
+#include "BinaryStream.h"
+#include "native_read.inc"
+
+// Count dispatches without changing the streams, decoding, or VM calls.
+static tTJSBinaryStream* countedBinary(const ttstr& place,const tjs_char* mode) {
     ++binaryOpens;
-    return TVPCreateStream(place);
+    return TVPCreateBinaryStreamForRead(place,ttstr(mode));
 }
-struct FixtureText final : iTJSTextReadStream {
-    std::u16string text;
-    explicit FixtureText(const Bytes& bytes) {
-        for(auto c : bytes) {
-            if(c>=128) throw std::runtime_error("Expected ASCII fixture");
-            text.push_back(c);
-        }
-    }
-    tjs_uint Read(tTJSString& dest,tjs_uint n) override {
-        assert(!n);
-        dest=ttstr(text.c_str());
-        return static_cast<tjs_uint>(text.size());
-    }
-    void Destruct() override { delete this; }
-};
-static iTJSTextReadStream* TVPCreateTextStreamForRead(const ttstr& place,const tjs_char*) {
+static iTJSTextReadStream* countedText(const ttstr& place,const tjs_char* mode) {
     ++textOpens;
-    auto key=memberKey(place);
-    Stream stream(TVPCreateStream(place));
-    assert(stream && stream->GetSize() <= 32768);
-    Bytes bytes(stream->GetSize());
-    stream->ReadBuffer(bytes.data(),static_cast<tjs_uint>(bytes.size()));
-    assert(bytes==(key==u"startup.tjs" ? linkedStartup : linkedInit));
-    return new FixtureText(bytes);
+    return TVPCreateTextStreamForRead(place,ttstr(mode));
 }
+#define TVPCreateBinaryStreamForRead countedBinary
+#define TVPCreateTextStreamForRead countedText
 #define TVPThrowInternalError throw std::runtime_error("Missing test VM")
 #include "storage_call.inc"
 #undef TVPThrowInternalError
+#undef TVPCreateBinaryStreamForRead
+#undef TVPCreateTextStreamForRead
 
 static Bytes readStartup() {
     Stream f(TVPCreateStream(u"startup.tjs"));
@@ -141,6 +127,54 @@ static void exerciseReplacement() {
 }
 #endif
 
+static void exerciseText() {
+    struct Case { const tjs_char *name, *expected, *setting; };
+    const Case cases[] = {
+        {u"cases/utf-8.tjs",u"空",u"UTF-8"},
+        {u"cases/cp932.tjs",u"北",u"Shift_JIS"},
+        {u"cases/utf-16le.tjs",u"駅",u"CP932"},
+        {u"cases/utf-16be.tjs",u"朝",u"UTF-8"}
+    };
+    for (const auto& item:cases) {
+        TVPSetDefaultReadEncoding(item.setting);
+        const ttstr expectedEncoding = (ttstr(item.setting)==u"UTF-8") ? u"UTF-8" : u"cp932";
+        assert(ttstr(TVPGetDefaultReadEncoding())==expectedEncoding);
+        runStorageVM([&](TJS::tTJS* vm,const std::u16string& name) {
+            TVPScriptEngine=vm;
+            if (name!=u"startup.tjs") {
+                TVPExecuteStorage(name.c_str(),nullptr,nullptr,false,u"");
+                return;
+            }
+            TVPExecuteStorage(item.name,nullptr,nullptr,false,u"");
+            TJS::tTJSVariant value;
+            vm->EvalExpression(u"global.kmLabel",&value);
+            assert(ttstr(value)==item.expected);
+        });
+        TVPScriptEngine=nullptr;
+    }
+    TVPSetDefaultReadEncoding(u"UTF-8");
+    std::cout << "PASS: native UTF-8, CP932, UTF-16LE and UTF-16BE literals in TJS2\n";
+    runStorageVM([&](TJS::tTJS* vm,const std::u16string& name) {
+        TVPScriptEngine=vm;
+        if (name==u"startup.tjs") {
+            vm->ExecScript(u"global.kmPartial = 0;");
+            const auto bad=u"cases/startup.tjs";
+            std::unique_ptr<iTJSTextReadStream> reader(TVPCreateTextStreamForRead(bad,ttstr()));
+            ttstr text;
+            assert(reader->Read(text,0)==1300 && text.GetLen()==604);
+            bool rejected=false;
+            try { TVPExecuteStorage(bad,nullptr,nullptr,false,u""); }
+            catch (const std::runtime_error&) { rejected=true; }
+            TJS::tTJSVariant value;
+            vm->EvalExpression(u"global.kmPartial",&value);
+            assert(rejected && value.AsInteger()==0);
+        }
+        TVPExecuteStorage(name.c_str(),nullptr,nullptr,false,u"");
+    });
+    TVPScriptEngine=nullptr;
+    std::cout << "PASS: embedded NUL rejected before execution, valid startup still runs\n";
+}
+
 static void exerciseLinkedIndex(tTVPXP3Archive& archive) {
     assert(archive.GetCount()==3220);
     assert(!archive.IsExistent(u"initialize.tjs"));
@@ -171,11 +205,14 @@ static void exerciseLinkedIndex(tTVPXP3Archive& archive) {
         TVPScriptEngine=vm;
         if(name==u"startup.tjs") {
             // Match the device host's initial open before binary dispatch.
-            TVPCreateTextStreamForRead(TVPSearchPlacedPath(name.c_str()),u"")->Destruct();
+            countedText(TVPSearchPlacedPath(name.c_str()),u"")->Destruct();
         }
         TVPExecuteStorage(name.c_str(),nullptr,nullptr,false,u"");
     });
     assert(binaryOpens==2 && textOpens==3);
+    assert(read(archive,u"startup.tjs")==linkedStartup);
+    assert(read(archive,u"system/initialize.tjs")==linkedInit);
+    exerciseText();
     // Subdirectory discovery in the index does not register a search path.
     assert(TVPGetPlacedPath(u"start.ks").IsEmpty());
     assert(TVPGetPlacedPath(u"title.ks").IsEmpty());
