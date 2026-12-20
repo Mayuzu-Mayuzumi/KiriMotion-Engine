@@ -49,4 +49,4 @@ jobs:
             -Iarchive/Sources -Iupstream/cpp/core/tjs2 -isystem "$(brew --prefix)/include" \
             -D__STDC_CONSTANT_MACROS -DTJS_TEXT_OUT_CRLF -DUSE_UNICODE_FSTRING \
             -c scripts/test_vm_cursor.cpp -o cursor-ios.o
-          lipo -verify_arch arm64 cursor-ios.o
+          lipo cursor-ios.o -verify_arch arm64

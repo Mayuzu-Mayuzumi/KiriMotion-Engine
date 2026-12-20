@@ -2,6 +2,9 @@
 // Compile separately from the minimal XP3 parser harness to avoid colliding
 // with the harness's platform stubs. Use the actual TJS2 stream base class.
 #include "VerifiedTJSStream.h"
+#ifdef NDEBUG
+#error "This fixture requires assertions"
+#endif
 #include <cassert>
 #include <limits>
 #include <memory>
@@ -22,15 +25,25 @@ static void testLargeRead(bool changed) {
         assert(std::all_of(result.begin(),result.end(),[](auto b){ return b == 0x55; }));
         return;
     }
+    // Only the verified first slice was delivered before the second failed.
+    // A failure before the first slice must not pass as a rollback.
+    std::fill(result.begin(),result.end(),0xa5);
     bool rejected=false;
     try { stream.Read(result.data(),result.size()); }
     catch (const std::runtime_error&) { rejected=true; }
     assert(rejected && stream.GetPosition() == 0);
-    assert(std::all_of(result.begin(),result.end(),[](auto b){ return b == 0; }));
+    assert(std::all_of(result.begin(),result.end()-1,[](auto b){ return b == 0; }));
+    assert(result.back() == 0xa5);
     rejected=false;
     try { stream.Read(result.data(),1); }
     catch (const std::runtime_error&) { rejected=true; }
     assert(rejected);
+    // Even opening a fresh TJS2 cursor on the same handle cannot resume.
+    KMVerifiedTJSStream reopened(input.get());
+    rejected=false;
+    try { reopened.Read(result.data(),1); }
+    catch (const std::runtime_error&) { rejected=true; }
+    assert(rejected && !result[0]);
 }
 
 void readFromVerifiedTJS(const KMVerifiedArchive* handle, uint64_t offset,
@@ -63,6 +76,6 @@ void testVerifiedCursors(const KMVerifiedArchive* handle) {
         testLargeRead(false);
         testLargeRead(true);
         tested=true;
-        std::cout << "PASS: multi-read and verified prefix rollback on late mutation\n";
+        std::cout << "PASS: multi-read and prefix rollback and shared rejection on late mutation\n";
     }
 }

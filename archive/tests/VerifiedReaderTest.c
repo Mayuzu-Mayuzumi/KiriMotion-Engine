@@ -28,5 +28,11 @@ void test_read(void *stream, int changed) {
     int result = km_verified_read(stream,length-sizeof buf,buf,sizeof buf);
     assert(result == (changed ? -18 : 0));
     for (size_t i=0; i<sizeof buf; i++) assert(buf[i] == (changed ? 0 : 'A'));
-    if (changed) km_verified_release(stream);
+    if (changed) {
+        // A different cursor reading an unchanged block must fail as well.
+        memset(buf,0x5a,sizeof buf);
+        assert(km_verified_read(stream,0,buf,sizeof buf) == -18);
+        for (size_t i=0; i<sizeof buf; i++) assert(buf[i] == 0x5a);
+        km_verified_release(stream);
+    }
 }

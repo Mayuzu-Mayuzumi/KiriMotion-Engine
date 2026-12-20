@@ -12,6 +12,8 @@ int32_t km_verified_open(const KMArchiveInput *pair, const uint8_t *key, size_t 
                          KMVerifiedArchive **out);
 uint64_t km_verified_length(const KMVerifiedArchive *stream);
 // Exact reads up to 8 MiB. On error no bytes are delivered. Abort on error.
+// A failed I/O or block check invalidates further data reads on this handle,
+// including reads through other cursors. A new session must verify again.
 int32_t km_verified_read(const KMVerifiedArchive *stream, uint64_t offset, void *dst, size_t size);
 // Call once, only after all readers have stopped.
 void km_verified_release(KMVerifiedArchive *stream);

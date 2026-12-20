@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Synthetic index harness; no game files or extraction filters are used.
 #include <algorithm>
+#ifdef NDEBUG
+#error "This fixture requires assertions"
+#endif
 #include <cassert>
 #include <cstdio>
 #include <memory>

@@ -73,7 +73,27 @@ private final class VerifiedArchive {
 
     deinit { _ = Darwin.close(file.fd) }
 
-    func read(_ start: UInt64, _ count: Int) throws -> Data {
+    // Reopens and independent TJS cursors share this object. Once any block
+    // fails verification or I/O, no reader may resume on a different block.
+    private let lock = NSLock()
+    private var failure: Int32 = 0
+
+    func copy(_ start: UInt64, _ count: Int, into output: UnsafeMutableRawPointer) -> Int32 {
+        lock.lock()
+        defer { lock.unlock() }
+        guard failure == 0 else { return failure }
+        do {
+            let data = try read(start, count)
+            data.copyBytes(to: output.assumingMemoryBound(to: UInt8.self), count: count)
+        } catch ArchiveSignature.Failure.invalidSignature {
+            failure = -18
+        } catch {
+            failure = -16
+        }
+        return failure
+    }
+
+    private func read(_ start: UInt64, _ count: Int) throws -> Data {
         let size = ArchiveSignature.blockSize
         var result = Data(capacity: count)
         var cursor = start
@@ -127,12 +147,7 @@ public func verifiedRead(_ handle: UnsafeRawPointer?, _ offset: UInt64,
     guard offset <= archive.file.length, UInt64(count) <= archive.file.length - offset else { return -17 }
     if count == 0 { return 0 }
     guard let output else { return -17 }
-    do {
-        let verified = try archive.read(offset, count)
-        verified.copyBytes(to: output.assumingMemoryBound(to: UInt8.self), count: count)
-        return 0
-    } catch ArchiveSignature.Failure.invalidSignature { return -18 }
-      catch { return -16 }
+    return archive.copy(offset, count, into: output)
 }
 
 @_cdecl("km_verified_release")
