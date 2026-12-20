@@ -17,6 +17,10 @@
 #ifdef KM_TEST_VERIFIED
 #include "VerifiedArchive.h"
 extern "C" KMVerifiedArchive *km_test_signed_fixture(const uint8_t *, size_t);
+#ifdef KM_TEST_TJS
+void readFromVerifiedTJS(const KMVerifiedArchive*, uint64_t, void*, size_t);
+void testVerifiedCursors(const KMVerifiedArchive*);
+#endif
 #endif
 using tjs_uint = uint32_t;
 using tjs_uint8 = uint8_t;
@@ -71,7 +75,11 @@ struct tTJSBinaryStream {
     void ReadBuffer(void* dst, size_t count) {
 #ifdef KM_TEST_VERIFIED
         if (verified) {
+#ifdef KM_TEST_TJS
+            readFromVerifiedTJS(verified,pos,dst,count);
+#else
             if (km_verified_read(verified,pos,dst,count)) TVPThrowExceptionMessage(TVPReadError);
+#endif
             pos += count;
             return;
         }
@@ -309,6 +317,10 @@ void checkPairedIndex(bool compressed, bool useDisk, bool runScripts = false) {
         std::copy(std::begin(magic),std::end(magic),stream->bytes.begin());
         signedInput.reset(km_test_signed_fixture(stream->bytes.data(),stream->bytes.size()));
         assert(signedInput);
+#ifdef KM_TEST_TJS
+        testVerifiedCursors(signedInput.get());
+        std::cout << "PASS: signed archive TJS2 cursors, seek, EOF and write rejection\n";
+#endif
         stream->verified = file.verified = signedInput.get();
         stream->bytes.clear();
     } else

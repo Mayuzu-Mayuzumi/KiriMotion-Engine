@@ -39,7 +39,11 @@ struct tTJSBinaryStream {
     tjs_uint Read(void* dst, tjs_uint count) {
 #ifdef KM_TEST_VERIFIED
         if (verified) {
+#ifdef KM_TEST_TJS
+            readFromVerifiedTJS(verified,pos,dst,count);
+#else
             if (km_verified_read(verified,pos,dst,count)) return 0;
+#endif
             pos += count;
             return count;
         }

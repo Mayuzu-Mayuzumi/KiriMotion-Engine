@@ -5,6 +5,17 @@ import Security
 
 @_cdecl("km_test_signed_fixture")
 public func fixture(_ p: UnsafePointer<UInt8>, _ n: Int) -> UnsafeMutableRawPointer? {
+    return makeFixture(Data(bytes: p, count: n), changeLastByte: false)
+}
+
+// A signed buffer just over the C read limit. Mutate only the second slice
+// after verification so the stream must discard a previously copied prefix.
+@_cdecl("km_test_large_fixture")
+public func largeFixture(_ change: Int32) -> UnsafeMutableRawPointer? {
+    return makeFixture(Data(repeating: 0x55, count: 8388609), changeLastByte: change != 0)
+}
+
+private func makeFixture(_ bytes: Data, changeLastByte: Bool) -> UnsafeMutableRawPointer? {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     do {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -12,7 +23,6 @@ public func fixture(_ p: UnsafePointer<UInt8>, _ n: Int) -> UnsafeMutableRawPoin
         let attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA,
                                      kSecAttrKeySizeInBits as String: 2048]
         let key = SecKeyCreateRandomKey(attrs as CFDictionary, nil)!
-        let bytes = Data(bytes: p, count: n)
         let sig = SecKeyCreateSignature(key, .rsaSignatureMessagePSSSHA256, bytes as CFData, nil)! as Data
         let sidecar = "-- SIGNATURE - SHA256/PSS/RSA --\r\n" + sig.base64EncodedString() + "\r\n"
         try bytes.write(to: dir.appendingPathComponent("data.xp3"))
@@ -25,6 +35,18 @@ public func fixture(_ p: UnsafePointer<UInt8>, _ n: Int) -> UnsafeMutableRawPoin
         let rc = der.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
             verifiedOpen(&pair, raw.bindMemory(to: UInt8.self).baseAddress, der.count, &handle)
         }
-        return rc == 0 ? handle : nil
+        guard rc == 0, let handle else { return nil }
+        if changeLastByte {
+            do {
+                let file = try FileHandle(forWritingTo: dir.appendingPathComponent("data.xp3"))
+                defer { try? file.close() }
+                try file.seek(toOffset: UInt64(bytes.count - 1))
+                try file.write(contentsOf: Data([0x56]))
+            } catch {
+                verifiedRelease(handle)
+                throw error
+            }
+        }
+        return handle
     } catch { return nil }
 }

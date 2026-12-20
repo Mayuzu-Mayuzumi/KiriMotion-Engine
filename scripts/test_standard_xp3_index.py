@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as td:
         if opts.tjs_root:
             from build_test_tjs import build_vm
             flags.extend(["-DKM_TEST_TJS", "-I" + str(Path(__file__).resolve().parent)])
-            libraries.extend(build_vm(opts.tjs_root.resolve(), Path(td).resolve()))
+            libraries.extend(build_vm(opts.tjs_root.resolve(), Path(td).resolve(), opts.verified))
         subprocess.run(["c++", "-std=c++17", "-O1", *flags, str(cpp), "-lz",
                         *libraries, "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True, timeout=90)

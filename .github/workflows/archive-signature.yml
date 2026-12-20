@@ -41,3 +41,12 @@ jobs:
           export VM_CPPFLAGS="-I$(brew --prefix)/include -DSPDLOG_COMPILED_LIB -DSPDLOG_FMT_EXTERNAL"
           export VM_LIBS="-L$(brew --prefix)/lib -lspdlog -lfmt -lonig -pthread"
           python3 scripts/test_standard_xp3_index.py upstream/cpp/core/base/XP3Archive.cpp --verified --tjs-root upstream/cpp/core/tjs2
+      - name: Compile the verified TJS2 stream against the iPhoneOS SDK
+        run: |
+          set -eu
+          xcrun --sdk iphoneos clang++ -std=c++17 -target arm64-apple-ios18.0 \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -Iarchive/Sources -Iupstream/cpp/core/tjs2 -isystem "$(brew --prefix)/include" \
+            -D__STDC_CONSTANT_MACROS -DTJS_TEXT_OUT_CRLF -DUSE_UNICODE_FSTRING \
+            -c scripts/test_vm_cursor.cpp -o cursor-ios.o
+          lipo -verify_arch arm64 cursor-ios.o

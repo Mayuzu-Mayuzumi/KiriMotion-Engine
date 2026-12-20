@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 
-def build_vm(src, work):
+def build_vm(src, work, verified):
     def run(cmd, cwd=work):
         subprocess.run(cmd, check=True, cwd=cwd)
 
@@ -26,6 +26,9 @@ def build_vm(src, work):
     flags = ["c++", "-std=c++17", "-O0", "-pthread", "-DTJS_TEXT_OUT_CRLF",
              "-D__STDC_CONSTANT_MACROS", "-DUSE_UNICODE_FSTRING",
              "-I" + str(src), "-I" + str(work)]
+    if verified:
+        sources.append(Path(__file__).resolve().with_name("test_vm_cursor.cpp"))
+        flags.append("-I" + str(Path("archive/Sources").resolve()))
     flags += shlex.split(os.environ.get("VM_CPPFLAGS", ""))
     # tjsConfig includes tjsTypes inside namespace TJS. Load standard headers
     # globally first. Reuse the same prefix for the core and the fixture host.
