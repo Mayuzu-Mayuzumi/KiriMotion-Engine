@@ -169,4 +169,74 @@ edit('        // Numeric layout observations only.', '''        if (firstChar ==
             if (fits<32) { ++fits; TVPAddLog(ttstr("Text layout: short spill fitted")); }
         }
         // Numeric layout observations only.''')
+edit('    bool fitShortSpill()', '''    static tjs_uint32 inlineColor(const u16 &hex, tjs_uint32 fallback) {
+        if (hex.empty()) return fallback;
+        tjs_uint32 value=0;
+        const size_t start=(hex.size()>2 && (hex.substr(0,2)==u"0x" || hex.substr(0,2)==u"0X")) ? 2 : 0;
+        for (size_t i=start;i<hex.size();++i) {
+            const char16_t h=hex[i];
+            value <<= 4;
+            if (h>=u'0' && h<=u'9') value |= h-u'0';
+            else if (h>=u'a' && h<=u'f') value |= 10+h-u'a';
+            else if (h>=u'A' && h<=u'F') value |= 10+h-u'A';
+            else return fallback;
+        }
+        return value;
+    }
+
+    // Final full-page fallback only. Keep original pagination and timing.
+    bool compactRows(std::vector<Char> &out) const {
+        if (vertical_ || !softBreaks_ || !overflow_ || chars_.empty() ||
+            chars_.size()>1024 || boxWidth_<=0 || boxHeight_<=0 ||
+            state_.lineSize || state_.lineSpacing<0 || rubySpan_) return false;
+        const int rows=chars_.back().line+1, size=chars_.front().size;
+        if (rows!=3 || size<12 || 2.0*size+state_.lineSpacing>boxHeight_ ||
+            3.0*size+2.0*state_.lineSpacing<=boxHeight_) return false;
+        unsigned seen=0;
+        for (const auto &c:chars_) {
+            if (c.line<0 || c.line>=rows || c.graph || c.size!=size || c.x<0 ||
+                c.x+c.cw>boxWidth_+0.5 || std::abs(c.y-c.line*(double(size)+state_.lineSpacing))>0.01)
+                return false;
+            seen |= 1u<<c.line;
+        }
+        if (seen!=7) return false;
+        for (int font=std::min(size, int(boxHeight_/rows)); font>=std::max(12,(size+1)/2); --font) {
+            const double scale=double(font)/size;
+            int gap[3]={0,1,1};
+            for (const auto &c:chars_) for (const auto &r:c.ruby)
+                gap[c.line]=std::max(gap[c.line],int(std::ceil(-r.y*scale)));
+            if (font*rows+gap[0]+gap[1]+gap[2]>boxHeight_) continue;
+            out=chars_;
+            int y[3]={gap[0],gap[0]+font+gap[1],gap[0]+2*font+gap[1]+gap[2]};
+            for (auto &c:out) {
+                c.size=font; c.y=y[c.line];
+                for (auto &r:c.ruby) {
+                    r.size=std::max(1,int(std::lround(r.size*scale)));
+                    r.y=std::lround(r.y*scale);
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    bool fitShortSpill()''')
+a=s.index('                tjs_uint32 color = 0;',s.index("case u'#':"))
+b=s.index('                break;',a)
+s=s[:a]+'''                state_.chColor = inlineColor(hex,default_.chColor);
+                if (hex.empty()) {
+                    static thread_local unsigned resets=0;
+                    if (resets++<16) TVPAddLog(ttstr("Text color: empty reset"));
+                }
+'''+s[b:]
+a=s.index('        // Layout attempts can be discarded.')
+b=s.index('            array->PropSetByNum',a)
+s=s[:a]+'''        std::vector<Char> adjusted;
+        const bool compact=from==0 && to==tjs_int(chars_.size()) && compactRows(adjusted);
+        const auto &output=compact ? adjusted : chars_;
+        if (compact) {
+            static thread_local unsigned events=0;
+            if (events++<32) TVPAddLog(ttstr("Text output: compact rows"));
+        }
+'''+s[a:b].replace('chars_[','output[')+s[b:]
 p.write_text(s)

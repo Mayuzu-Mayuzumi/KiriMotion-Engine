@@ -22,7 +22,7 @@ void fontChanged(){}
 double textWidth(const u16&,int size){return size;}
 int scaled(int size){return size;}
 void add(int size, u16 txt=u"文") { Char c; c.size=size; c.cw=size; c.text=txt; place(c); }
-''' +section('    void clear()','    void resetFont()')+section('    bool fitShortSpill(', '    tjs_int bounds(')+section('    Style default_, state_;','};\n\nstatic tjs_error ShioriTextRenderFactory')+r'''
+''' +section('    void clear()','    void resetFont()')+section('    static tjs_uint32 inlineColor(', '    tjs_int bounds(')+section('    Style default_, state_;','};\n\nstatic tjs_error ShioriTextRenderFactory')+r'''
 };
 int main(){
     Layout l; l.boxWidth_=52; l.default_.fontSize=26; l.clear();
@@ -74,9 +74,21 @@ int main(){
         if(c.line==1) assert(c.x>=h.chars_[12].x-0.01);
     }
     assert(h.chars_[29].line==h.chars_[28].line);
+    assert(Layout::inlineColor(u"",0xffffff)==0xffffff);
+    assert(Layout::inlineColor(u"000000",0xffffff)==0);
+    assert(Layout::inlineColor(u"0x000000",0xffffff)==0);
+    assert(Layout::inlineColor(u"fFaA00",0)==0xffaa00);
+    assert(Layout::inlineColor(u"-",123)==123);
+    auto longLine=rows(33,20);
+    std::vector<Char> out;
+    assert(longLine.compactRows(out) && out.size()==longLine.chars_.size());
+    assert(out.back().y+out.back().size<=66 && longLine.chars_.back().y==68);
+    longLine.chars_.back().ruby.push_back(Ruby{u"x",0,-12,10});
+    assert(longLine.compactRows(out) && out.back().y+out.back().ruby.front().y>=out[30].y+out[30].size);
+    longLine.vertical_=true;assert(!longLine.compactRows(out));
     auto other=rows(15,29); assert(other.fitShortSpill() && other.chars_[15].line==1);
     auto explicitLines=rows(10,10);explicitLines.breakLine();explicitLines.add(26);
-    explicitLines.flushLine();assert(!explicitLines.fitShortSpill());
+    explicitLines.flushLine();assert(!explicitLines.fitShortSpill() && !explicitLines.compactRows(out));
     auto v=rows(29,21);v.vertical_=true;assert(!v.fitShortSpill());
     auto mixed=rows(29,21);mixed.chars_[0].size=18;assert(!mixed.fitShortSpill());
 }
