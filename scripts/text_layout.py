@@ -71,4 +71,74 @@ edit('        for (tjs_int i = from, n = 0; i < to; ++i, ++n) {', '''        // 
             }
         }
         for (tjs_int i = from, n = 0; i < to; ++i, ++n) {''')
+edit('        rubyCount_ = rubySpan_ = 0;', '''        rubyCount_ = rubySpan_ = 0;
+        softBreaks_ = 0;''')
+edit('    int line_ = 0;', '''    unsigned softBreaks_ = 0;
+    int line_ = 0;''')
+edit('        // A ruby still being spanned', '''        if (line_ == 1 || line_ == 2) softBreaks_ |= 1u << (line_-1);
+        // A ruby still being spanned''')
+edit('    bool isIn(', '''    // Recover a short automatic spill in a two-line horizontal message.
+    // Preserve hard breaks, character order, delays and attached ruby.
+    bool fitShortSpill() {
+        if (!overflow_ || !softBreaks_ || line_ != 2 || vertical_ || wordBreak_ ||
+            align_ >= 0 || default_.valign >= 0 || state_.pitch || state_.lineSize ||
+            boxWidth_ <= 0 || chars_.empty() || chars_.size() > 1024 || chars_.front().line != 0 ||
+            chars_.back().line != 2 || pendingIndent_ || indent_ != 0 || rubySpan_) return false;
+        const int size = chars_.front().size;
+        const double step = double(size) + state_.lineSpacing;
+        if (size < 12 || state_.lineSpacing < 0 || step + size > boxHeight_ ||
+            2*step + size <= boxHeight_) return false;
+        size_t start[3] = {};
+        double widths[3] = {};
+        for (size_t i=0; i<chars_.size(); ++i) {
+            const auto &c=chars_[i];
+            if (c.line<0 || c.line>2 || c.size!=size || c.graph || !(c.cw>0) ||
+                std::abs(c.x-widths[c.line])>0.01 || std::abs(c.y-step*c.line)>0.01) return false;
+            if (!widths[c.line]) start[c.line]=i;
+            widths[c.line]+=c.cw;
+        }
+        if (!start[1] || !start[2]) return false;
+        // At most one existing boundary is removed; never split a new ruby span.
+        size_t split=0;
+        double widest=0;
+        if (softBreaks_ & 2u) {
+            split=start[1];
+            widest=std::max(widths[0],widths[1]+widths[2]);
+        }
+        const double alternative=std::max(widths[0]+widths[1],widths[2]);
+        if ((softBreaks_ & 1u) && (!split || alternative < widest)) {
+            split=start[2];
+            widest=alternative;
+        }
+        if (!split || !(widest>0)) return false;
+        const int fitted=int(std::floor(size*std::min(1.0,(boxWidth_-0.5)/widest)));
+        if (fitted < size*0.875) return false;
+        const double ratio=double(fitted)/size;
+        double x=0;
+        for (size_t i=0; i<chars_.size(); ++i) {
+            if (i==split) x=0;
+            auto &c=chars_[i];
+            c.line=i>=split ? 1 : 0;
+            c.y=step*c.line;
+            c.x=x;
+            c.size=fitted;
+            c.cw*=ratio;
+            x+=c.cw;
+            for (auto &r:c.ruby) {
+                r.x*=ratio; r.y*=ratio;
+                r.size=std::max(1,int(std::lround(r.size*ratio)));
+            }
+        }
+        line_=1; lineTop_=step; x_=x;
+        lastLineHeight_=lineHeight_=size;
+        softBreaks_=0; overflow_=false;
+        return true;
+    }
+
+    bool isIn(''')
+edit('        // Numeric layout observations only.', '''        if (firstChar == 0 && fitShortSpill()) {
+            static thread_local unsigned fits=0;
+            if (fits<32) { ++fits; TVPAddLog(ttstr("Text layout: short spill fitted")); }
+        }
+        // Numeric layout observations only.''')
 p.write_text(s)

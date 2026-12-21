@@ -22,7 +22,7 @@ void fontChanged(){}
 double textWidth(const u16&,int size){return size;}
 int scaled(int size){return size;}
 void add(int size, u16 txt=u"文") { Char c; c.size=size; c.cw=size; c.text=txt; place(c); }
-''' +section('    void clear()','    void resetFont()')+section('    bool isIn(', '    tjs_int bounds(')+section('    Style default_, state_;','};\n\nstatic tjs_error ShioriTextRenderFactory')+r'''
+''' +section('    void clear()','    void resetFont()')+section('    bool fitShortSpill(', '    tjs_int bounds(')+section('    Style default_, state_;','};\n\nstatic tjs_error ShioriTextRenderFactory')+r'''
 };
 int main(){
     Layout l; l.boxWidth_=52; l.default_.fontSize=26; l.clear();
@@ -39,6 +39,31 @@ int main(){
     l.clear();l.add(64);l.flushLine();assert(l.chars_[0].y==0);
     l.clear();l.rubySpan_=2;l.rubySpanChars_.push_back(0);l.clear();
     assert(!l.rubySpan_ && l.rubySpanChars_.empty());
+    auto rows=[](int first,int next){
+        Layout t; t.boxWidth_=720; t.boxHeight_=66; t.default_.lineSpacing=8;
+        t.default_.fontSize=26;t.clear();
+        for(int i=0;i<first;i++) t.add(26);
+        t.flushLine();t.breakLine();
+        for(int i=0;i<next;i++) t.add(26);
+        t.flushLine();return t;
+    };
+    for (int n : {26,27,28,29,30,31,32}) {
+        auto t=rows(n,21);
+        bool fit=t.fitShortSpill();
+        assert(fit==(n>=28 && n<=31));
+        if(fit) {
+            assert(t.chars_.size()==size_t(n+21) && !t.overflow_);
+            for(size_t j=0;j<t.chars_.size();j++) {
+                auto &c=t.chars_[j];
+                assert(c.line==int(j>=size_t(n)) && c.x+c.cw<=720 && c.y+c.size<=66);
+            }
+        }
+    }
+    auto other=rows(15,29); assert(other.fitShortSpill() && other.chars_[15].line==1);
+    auto explicitLines=rows(10,10);explicitLines.breakLine();explicitLines.add(26);
+    explicitLines.flushLine();assert(!explicitLines.fitShortSpill());
+    auto v=rows(29,21);v.vertical_=true;assert(!v.fitShortSpill());
+    auto mixed=rows(29,21);mixed.chars_[0].size=18;assert(!mixed.fitShortSpill());
 }
 '''
 with tempfile.TemporaryDirectory() as d:
