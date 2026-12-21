@@ -124,7 +124,18 @@ def motion(src):
             if (key.substr(0,key.find_last_of("/>\\")+1) != dir) return {};
             const auto part = key.substr(dir.size());
             if (part.size() <= 4 || part.substr(part.size()-4) != ".psb") return {};
-            if (!shared && (part.rfind('_') != sep || part.compare(0,prefix.size(),prefix))) return {};
+            if (!shared && (part.rfind('_') != sep || part.compare(0,prefix.size(),prefix))) {
+                // A numbered after-story model can share its base timeline.
+                // Require a single companion, exact stem and same directory.
+                const auto variant = leaf.substr(0,sep) + "アフター_";
+                if (n != 2 || part.compare(0,variant.size(),variant)) return {};
+                const auto id = part.substr(variant.size(),part.size()-variant.size()-4);
+                const auto cut = id.find('_');
+                if (cut == std::string::npos || cut == 0 || cut+1 >= id.size() ||
+                    id[0] < '0' || id[0] > '9' ||
+                    id.substr(0,cut).find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos ||
+                    id.find_first_not_of("0123456789",cut+1) != std::string::npos) return {};
+            }
         }
         // Reopen through normal storage once per group, without retaining raw files.
         std::vector<std::vector<uint8_t>> buffers(n);
