@@ -54,10 +54,21 @@ static ttstr kmFindModel(const ttstr &request,const ttstr &normalized) {
         kmModels.swap(found);
     }
     auto hit=kmModels.find(leaf);
+    // The script can ask for existence before invoking the motion loader.
+    // Only try a single prefixed sibling after a complete miss, not a collision.
+    bool alias=false;
+    const bool psb=leaf.size()>4 && leaf.compare(leaf.size()-4,4,TJS_W(".psb"))==0;
+    const bool prefixed=leaf.compare(0,3,TJS_W("dx_"))==0;
+    if(hit==kmModels.end() && psb && !prefixed) {
+        hit=kmModels.find(TJS_W("dx_")+leaf);
+        alias=hit!=kmModels.end() && !hit->second.empty();
+    }
     bool unique=hit!=kmModels.end() && !hit->second.empty();
     if(kmReports<24) {
         ++kmReports;
-        TVPAddLog(ttstr(unique ? TJS_W("Motion lookup: nested") :
+        TVPAddLog(ttstr(psb ? (prefixed ? TJS_W("Motion probe: dx_psb") : TJS_W("Motion probe: psb")) :
+            leaf.substr(leaf.rfind('.'))==TJS_W(".mtn") ? TJS_W("Motion probe: mtn") : TJS_W("Motion probe: stand")));
+        TVPAddLog(ttstr(alias ? TJS_W("Motion lookup: dx_alias") : unique ? TJS_W("Motion lookup: nested") :
             hit==kmModels.end() ? TJS_W("Motion lookup: missing") : TJS_W("Motion lookup: ambiguous")));
     }
     return unique ? ttstr((root+hit->second).c_str()) : ttstr();
@@ -75,6 +86,7 @@ def motion(src):
             TVPThrowExceptionMessage(ttstr(error.c_str()).c_str());
         }
         TVPAddLog(ttstr(host() ? "Motion: resource ready" : "Motion: host missing"));''')
+    src=once(src,'if (TVPIsExistentStorage(dx)) source = dx;', 'if (utf8(name).compare(0, 3, "dx_") != 0 && TVPIsExistentStorage(dx)) source = dx;')
     return once(src,'ShioriLayerEmotePlayer(ShioriMotionResources *resources) : resources_(resources) {}','ShioriLayerEmotePlayer(ShioriMotionResources *resources) : resources_(resources) { TVPAddLog(ttstr("Motion: player constructed")); }')
 
 if __name__=='__main__':
