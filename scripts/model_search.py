@@ -79,6 +79,80 @@ static ttstr kmFindModel(const ttstr &request,const ttstr &normalized) {
     return '#include <map>\n#include <string>\n'+src
 
 def motion(src):
+    src=once(src,'        std::string chara, motion;', '''        std::string chara, motion;
+        ttstr modelSource;
+        uint64_t modelBytes = 0;''')
+    src=once(src,'            r.prototype = std::make_shared<HostPlayer>(player);','''            r.modelSource = source;
+            r.modelBytes = size;
+            r.prototype = std::make_shared<HostPlayer>(player);''')
+    for marker in ('            found->second.references++;','        resources_[key] = r;',
+                   '            resources_.erase(found);','        resources_.clear();'):
+        src=once(src,marker,marker+'\n'+marker[:len(marker)-len(marker.lstrip())]+'resetParts();')
+    anchor='    std::shared_ptr<HostPlayer> prototype(const std::string &chara) {'
+    src=once(src,anchor,anchor+'''
+        if (!partsTried_) {
+            partsTried_ = true;
+            parts_ = makeParts();
+        }
+        if (parts_) return parts_;''')
+    marker='    std::map<std::string, Resource> resources_;'
+    src=once(src,marker,r'''    // One manager can hold a multipart model followed by a timeline.
+    // Leave independent models and mixed groups on the original selection path.
+    bool partsTried_ = false;
+    std::shared_ptr<HostPlayer> parts_;
+    void resetParts() { parts_.reset(); partsTried_ = false; }
+    std::shared_ptr<HostPlayer> makeParts() {
+        const size_t n = order_.size();
+        if (n < 2 || n > 16 || !host()) return {};
+        const std::string &last = order_.back();
+        const auto split = last.find_last_of("/>\\");
+        const auto dir = last.substr(0, split + 1);
+        const auto leaf = last.substr(split + 1);
+        const auto sep = leaf.rfind('_');
+        const bool shared = leaf == "共用タイムライン.psb" || leaf == "shared_timeline.psb";
+        if (shared && n != 2) return {};
+        if (!shared && (sep == std::string::npos || !sep ||
+            (leaf.substr(sep) != "_タイムライン.psb" && leaf.substr(sep) != "_timeline.psb"))) return {};
+        const auto prefix = leaf.substr(0, sep + 1);
+        uint64_t budget = 128ull << 20;
+        for (size_t i=0; i<n; ++i) {
+            const auto &key = order_[i];
+            const auto &r = resources_.at(key);
+            if (!r.prototype || !r.modelBytes || r.modelBytes > budget) return {};
+            budget -= r.modelBytes;
+            if (i+1 == n) break;
+            if (key.substr(0,key.find_last_of("/>\\")+1) != dir) return {};
+            const auto part = key.substr(dir.size());
+            if (part.size() <= 4 || part.substr(part.size()-4) != ".psb") return {};
+            if (!shared && (part.rfind('_') != sep || part.compare(0,prefix.size(),prefix))) return {};
+        }
+        // Reopen through normal storage once per group, without retaining raw files.
+        std::vector<std::vector<uint8_t>> buffers(n);
+        std::vector<const uint8_t *> data(n);
+        std::vector<uint64_t> sizes(n);
+        std::vector<const char *> names(n);
+        std::string error;
+        for (size_t i=0; i<n; ++i) {
+            const auto &r = resources_.at(order_[i]);
+            if (!readStorage(r.modelSource,buffers[i],error) || buffers[i].size()!=r.modelBytes) {
+                TVPAddLog(ttstr("Motion parts: read failed"));
+                return {};
+            }
+            data[i]=buffers[i].data();
+            sizes[i]=buffers[i].size();
+            names[i]=order_[i].c_str();
+        }
+        char message[512]={};
+        void *p=host()->create(host()->context,data.data(),sizes.data(),names.data(),
+                               static_cast<int32_t>(n),message,sizeof(message));
+        if (!p) {
+            TVPAddLog(ttstr("Motion parts: rejected"));
+            return {};
+        }
+        TVPAddLog(ttstr("Motion parts: created"));
+        return std::make_shared<HostPlayer>(p);
+    }
+''' + marker)
     src=once(src,'ShioriMotionResources(iTJSDispatch2 *, tjs_int) {}','ShioriMotionResources(iTJSDispatch2 *, tjs_int) { TVPAddLog(ttstr("Motion: manager created")); }')
     src=once(src,'    tTJSVariant load(ttstr path) {','    tTJSVariant load(ttstr path) {\n        TVPAddLog(ttstr("Motion: resource request"));')
     src=once(src,'if (!readStorage(source, bytes, error)) TVPThrowExceptionMessage(ttstr(error.c_str()).c_str());','''if (!readStorage(source, bytes, error)) {
