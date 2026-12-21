@@ -2,7 +2,7 @@ name: KiriKit Device Build
 on:
   # Only the public development branch; never trigger an IPA build.
   push:
-    branches: ['next/text-output']
+    branches: ['next/range-layout']
     paths:
       - '.github/workflows/engine-build.yml'
       - 'scripts/fix_startup_project.py'

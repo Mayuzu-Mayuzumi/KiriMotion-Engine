@@ -6,6 +6,7 @@ s=(Path(sys.argv[1])/'Engine/plugins/shiori_textrender.cpp').read_text()
 def section(start, end):
     return s[s.index(start):s.index(end,s.index(start))]
 code = r'''
+#include <cstdio>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -18,6 +19,10 @@ using tjs_uint32=uint32_t;
 struct KeyWait { int pos,time; };
 ''' +section('using u16 =','tjs_int intOf(')+r'''
 struct Layout {
+std::vector<Char> page(int from,int to) {
+''' +section('        std::vector<Char> adjusted;', '        if (compact)')+r'''
+ return std::vector<Char>(output.begin()+from,output.begin()+to);
+}
 void fontChanged(){}
 double textWidth(const u16&,int size){return size;}
 int scaled(int size){return size;}
@@ -86,6 +91,61 @@ int main(){
     longLine.chars_.back().ruby.push_back(Ruby{u"x",0,-12,10});
     assert(longLine.compactRows(out) && out.back().y+out.back().ruby.front().y>=out[30].y+out[30].size);
     longLine.vertical_=true;assert(!longLine.compactRows(out));
+
+    int ncases=0;
+    for (int i=1;i<=27;i++) for (int mask=0;mask<8;mask++) {
+        auto t=rows(27,27+i);
+        assert(t.chars_.back().line==2);
+        for(auto &c:t.chars_) {
+            c.delay=123+c.line; c.color=0x123456;
+            if(mask & (1<<c.line)) c.ruby.push_back(Ruby{u"a",0,-12,10});
+        }
+        int end=t.chars_.size();
+        auto a=t.page(0,end);
+        auto b=t.page(0,end-1);
+        auto d=t.page(end-1,end);
+        assert(a.size()==t.chars_.size() && d.size()==1 && b.size()+1==a.size());
+        assert(d.front().y==a.back().y && a.back().y!=68);
+        for(size_t k=0;k<b.size();k++) assert(a[k].y==b[k].y && a[k].size==b[k].size);
+        for(size_t j=0;j<a.size();++j){
+            auto &c=a[j]; auto &original=t.chars_[j];
+            assert(c.y+c.size<=66 && c.x+c.cw<=720 && c.size>=13);
+            assert(c.color==original.color && c.delay==original.delay && c.text==original.text);
+            for(auto &r:c.ruby){
+                double prev=c.line ? a[27*c.line-1].y+a[27*c.line-1].size : 0;
+                assert(c.y+r.y>=prev && r.y+r.size<=0);
+            }
+        }
+        ++ncases;
+    }
+    int fitted=0, unchanged=0;
+    for(int n=1;n<=27;++n) for(int mask=0;mask<16;++mask) {
+        auto t=rows(27,54+n);
+        for(auto &c:t.chars_) if(mask & (1<<c.line)) c.ruby.push_back(Ruby{u"a",0,-12,10});
+        const int end=int(t.chars_.size());
+        auto a=t.page(0,end);
+        auto b=t.page(10,end-1);
+        assert(a.back().line==3 && t.chars_.back().y==102);
+        for(int k=10;k<end-1;++k)
+            assert(a[k].y==b[k-10].y && a[k].size==b[k-10].size);
+        int count=0;
+        for(int bit=0;bit<4;bit++) count+=(mask>>bit)&1;
+        if(count>2) { ++unchanged; assert(a.back().y==102); continue; }
+        ++fitted;
+        for(auto &c:a){
+            assert(c.y+c.size<=66 && c.size>=13);
+            for(auto &r:c.ruby){
+                double floor=c.line ? a[27*c.line-1].y+a[27*c.line-1].size : 0;
+                assert(c.y+r.y>=floor && r.y+r.size<=0);
+            }
+        }
+    }
+    std::printf("four rows: %d fitted, %d preserved at readability limit\n",fitted,unchanged);
+    for(unsigned v=0;v<65536;v++){
+        char buf[16]; std::snprintf(buf,sizeof buf,"%06x",v);
+        assert(Layout::inlineColor(u16(buf,buf+6),0xffffff)==v);
+    }
+    std::printf("%d full pages fit, %d split pages fit; 65536 RGB values preserved\n",ncases,ncases);
     auto other=rows(15,29); assert(other.fitShortSpill() && other.chars_[15].line==1);
     auto explicitLines=rows(10,10);explicitLines.breakLine();explicitLines.add(26);
     explicitLines.flushLine();assert(!explicitLines.fitShortSpill() && !explicitLines.compactRows(out));
