@@ -2,11 +2,13 @@ name: KiriKit Device Build
 on:
   # Only the public development branch; never trigger an IPA build.
   push:
-    branches: ['next/motion-parts']
+    branches: ['next/text-layout']
     paths:
       - '.github/workflows/engine-build.yml'
       - 'scripts/fix_startup_project.py'
       - 'scripts/model_search.py'
+      - 'scripts/text_layout.py'
+      - 'scripts/test_text_layout.py'
       - 'scripts/startup_project.h'
       - 'scripts/fix_script_text_integrity.py'
       - 'scripts/test_script_text_integrity.py'
@@ -97,6 +99,8 @@ jobs:
           python3 scripts/fix_startup_project.py engine
           python3 scripts/startup_dispatch.py "$ROOT"
           python3 scripts/model_search.py engine
+          python3 scripts/text_layout.py engine
+          python3 scripts/test_text_layout.py engine
           git -C engine diff --check
           git -C "$ROOT" diff --check
       - name: Verify engine source revision
