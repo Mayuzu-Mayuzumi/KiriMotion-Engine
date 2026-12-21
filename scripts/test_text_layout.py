@@ -59,6 +59,21 @@ int main(){
             }
         }
     }
+    Layout h; h.boxWidth_=720;h.boxHeight_=66;h.default_.lineSpacing=8;
+    h.default_.fontSize=26;h.clear();
+    for(int j=0;j<12;++j) h.add(26);
+    h.flushLine();h.pendingIndent_=true;
+    for(int j=0;j<34;++j) h.add(26);
+    h.flushLine(); assert(h.overflow_ && h.softBreaks_==3);
+    auto bad=h;bad.chars_.back().x+=10;assert(!bad.fitShortSpill());
+    auto hard=h;hard.softBreaks_=1;assert(!hard.fitShortSpill());
+    h.following_=u"。";h.chars_[29].text=u"。";
+    assert(h.fitShortSpill() && !h.overflow_);
+    for(auto &c:h.chars_) {
+        assert(c.x+c.cw<=720 && c.y+c.size<=66);
+        if(c.line==1) assert(c.x>=h.chars_[12].x-0.01);
+    }
+    assert(h.chars_[29].line==h.chars_[28].line);
     auto other=rows(15,29); assert(other.fitShortSpill() && other.chars_[15].line==1);
     auto explicitLines=rows(10,10);explicitLines.breakLine();explicitLines.add(26);
     explicitLines.flushLine();assert(!explicitLines.fitShortSpill());

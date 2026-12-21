@@ -44,7 +44,7 @@ edit('        for (tjs_int i = from, n = 0; i < to; ++i, ++n) {', '''        // 
         if (to > from && (reports < 48 || anomalies < 32)) {
             const auto &first = chars_[size_t(from)];
             double right = 0, bottom = 0;
-            int outside = 0, overlaps = 0, rubies = 0;
+            int outside = 0, overlaps = 0, rubies = 0, black = 0, toBlack = 0;
             int minSize = first.size, maxSize = first.size;
             for (tjs_int j = from; j < to; ++j) {
                 const auto &item = chars_[size_t(j)];
@@ -53,6 +53,10 @@ edit('        for (tjs_int i = from, n = 0; i < to; ++i, ++n) {', '''        // 
                 bottom = std::max(bottom,y2);
                 minSize = std::min(minSize, int(item.size));
                 maxSize = std::max(maxSize, int(item.size));
+                if (!(item.color & 0xffffffu)) {
+                    ++black;
+                    if (j>0 && (chars_[size_t(j-1)].color & 0xffffffu)) ++toBlack;
+                }
                 if (!item.ruby.empty()) ++rubies;
                 if ((boxWidth_ > 0 && x2 > boxWidth_) || (boxHeight_ > 0 && y2 > boxHeight_)) ++outside;
                 if (!vertical_ && j > from) {
@@ -60,13 +64,13 @@ edit('        for (tjs_int i = from, n = 0; i < to; ++i, ++n) {', '''        // 
                     if (prev.line == item.line && item.x < prev.x + prev.cw - 0.5) ++overlaps;
                 }
             }
-            bool unusual = outside || overlaps;
+            bool unusual = outside || overlaps || toBlack;
             if (unusual ? anomalies < 32 : reports < 48) {
                 if (unusual) ++anomalies; else ++reports;
                 char record[256];
                 std::snprintf(record,sizeof record,
-                    "Text output: box=%dx%d size=%d..%d extent=%.1f,%.1f outside=%d overlap=%d ruby=%d",
-                    int(boxWidth_),int(boxHeight_),minSize,maxSize,right,bottom,outside,overlaps,rubies);
+                    "Text output: box=%dx%d size=%d..%d extent=%.1f,%.1f outside=%d overlap=%d ruby=%d black=%d toBlack=%d",
+                    int(boxWidth_),int(boxHeight_),minSize,maxSize,right,bottom,outside,overlaps,rubies,black,toBlack);
                 TVPAddLog(ttstr(record));
             }
         }
@@ -83,17 +87,21 @@ edit('    bool isIn(', '''    // Recover a short automatic spill in a two-line h
         if (!overflow_ || !softBreaks_ || line_ != 2 || vertical_ || wordBreak_ ||
             align_ >= 0 || default_.valign >= 0 || state_.pitch || state_.lineSize ||
             boxWidth_ <= 0 || chars_.empty() || chars_.size() > 1024 || chars_.front().line != 0 ||
-            chars_.back().line != 2 || pendingIndent_ || indent_ != 0 || rubySpan_) return false;
+            chars_.back().line != 2 || pendingIndent_ || rubySpan_) return false;
         const int size = chars_.front().size;
         const double step = double(size) + state_.lineSpacing;
         if (size < 12 || state_.lineSpacing < 0 || step + size > boxHeight_ ||
             2*step + size <= boxHeight_) return false;
         size_t start[3] = {};
-        double widths[3] = {};
+        double widths[3] = {}, offsets[3] = {};
+        bool hasRuby=false;
         for (size_t i=0; i<chars_.size(); ++i) {
             const auto &c=chars_[i];
-            if (c.line<0 || c.line>2 || c.size!=size || c.graph || !(c.cw>0) ||
-                std::abs(c.x-widths[c.line])>0.01 || std::abs(c.y-step*c.line)>0.01) return false;
+            if (c.line<0 || c.line>2) return false;
+            if (!widths[c.line]) offsets[c.line]=c.x;
+            hasRuby |= !c.ruby.empty();
+            if (c.size!=size || c.graph || !(c.cw>0) ||
+                std::abs(c.x-offsets[c.line]-widths[c.line])>0.01 || std::abs(c.y-step*c.line)>0.01) return false;
             if (!widths[c.line]) start[c.line]=i;
             widths[c.line]+=c.cw;
         }
@@ -110,13 +118,32 @@ edit('    bool isIn(', '''    // Recover a short automatic spill in a two-line h
             split=start[2];
             widest=alternative;
         }
+        const double inset=offsets[1];
+        if (offsets[0]!=0 || inset<0 || offsets[2]!=inset ||
+            (indent_!=0 && indent_!=inset)) return false;
+        if (inset>0) {
+            // Two automatic wraps with a common hanging indent. Keep the
+            // anchor attached to the preceding glyph and respect kinsoku.
+            if (softBreaks_!=3 || hasRuby || inset>=widths[0]) return false;
+            const double total=widths[0]+widths[1]+widths[2];
+            double left=0;
+            widest=total+inset;
+            split=0;
+            for (size_t j=1;j<chars_.size();++j) {
+                left+=chars_[j-1].cw;
+                if (left<=inset || isIn(leading_,chars_[j-1].text) ||
+                    isIn(following_,chars_[j].text)) continue;
+                const double width=std::max(left,inset+total-left);
+                if (width<widest) { widest=width; split=j; }
+            }
+        }
         if (!split || !(widest>0)) return false;
         const int fitted=int(std::floor(size*std::min(1.0,(boxWidth_-0.5)/widest)));
         if (fitted < size*0.875) return false;
         const double ratio=double(fitted)/size;
         double x=0;
         for (size_t i=0; i<chars_.size(); ++i) {
-            if (i==split) x=0;
+            if (i==split) x=inset*ratio;
             auto &c=chars_[i];
             c.line=i>=split ? 1 : 0;
             c.y=step*c.line;
@@ -129,6 +156,7 @@ edit('    bool isIn(', '''    // Recover a short automatic spill in a two-line h
                 r.size=std::max(1,int(std::lround(r.size*ratio)));
             }
         }
+        indent_*=ratio;
         line_=1; lineTop_=step; x_=x;
         lastLineHeight_=lineHeight_=size;
         softBreaks_=0; overflow_=false;
