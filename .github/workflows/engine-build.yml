@@ -2,10 +2,11 @@ name: KiriKit Device Build
 on:
   # Only the public development branch; never trigger an IPA build.
   push:
-    branches: ['next/model-lookup']
+    branches: ['next/model-lookup-case']
     paths:
       - '.github/workflows/engine-build.yml'
       - 'scripts/fix_startup_project.py'
+      - 'scripts/model_search.py'
       - 'scripts/startup_project.h'
       - 'scripts/fix_script_text_integrity.py'
       - 'scripts/test_script_text_integrity.py'

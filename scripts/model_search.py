@@ -28,7 +28,9 @@ static ttstr kmFindModel(const ttstr &request,const ttstr &normalized) {
     KMString path(normalized.c_str());
     auto sep=path.find(TVPArchiveDelimiter);
     if(sep==KMString::npos || !sep) return {};
-    auto leaf=path.substr(sep+1);
+    ttstr key(path.c_str()+sep+1);
+    tTVPArchive::NormalizeInArchiveStorageName(key);
+    KMString leaf(key.c_str());
     if(leaf.find_first_of(TJS_W("/\\:>"))!=KMString::npos || !kmModelLeaf(leaf)) return {};
     auto root=path.substr(0,sep+1);
     if(root!=kmRoot) {
