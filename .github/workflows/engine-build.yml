@@ -2,11 +2,13 @@ name: KiriKit Device Build
 on:
   # Only the public development branch; never trigger an IPA build.
   push:
-    branches: ['next/range-layout']
+    branches: ['next/archive-cache-identity']
     paths:
       - '.github/workflows/engine-build.yml'
       - 'scripts/fix_startup_project.py'
       - 'scripts/model_search.py'
+      - 'scripts/isolate_xp3_cache.py'
+      - 'scripts/test_cache_identity.py'
       - 'scripts/text_layout.py'
       - 'scripts/test_text_layout.py'
       - 'scripts/startup_project.h'
@@ -90,6 +92,8 @@ jobs:
           python3 scripts/fix_standard_bytecode_stream.py "$ROOT"
           python3 scripts/fix_standard_xp3_index.py "$ROOT" --check
           python3 scripts/fix_standard_xp3_index.py "$ROOT"
+          python3 scripts/isolate_xp3_cache.py "$ROOT"
+          python3 scripts/test_cache_identity.py "$ROOT"
           python3 scripts/fix_standard_text_stream.py "$ROOT" --check
           python3 scripts/add_script_diagnostics.py "$ROOT" --check
           python3 scripts/fix_standard_text_stream.py "$ROOT"
