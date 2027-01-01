@@ -25,6 +25,12 @@ int main(){
     assert(k2_mix(dest,5,pcm,1,2,&pos,1,1,1,0)==0);
     assert(k2_mix(dest,5,pcm,1,2,&pos,NAN,1,1,0)<0);
 #ifdef K2_IOS
+    auto *audio=k2_audio_create();
+    assert(audio && !k2_voice_create(audio,pcm,1,3,48000));
+    auto *voice=k2_voice_create(audio,pcm,1,2,48000);
+    assert(voice && k2_voice_gain(voice,1,0) && !k2_audio_destroy(audio));
+    k2_voice_destroy(voice);
+    assert(k2_audio_destroy(audio));
     K2Gamepad pad{};
     assert(!k2_read_pad(4,&pad));
 #endif

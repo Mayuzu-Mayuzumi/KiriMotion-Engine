@@ -2,7 +2,7 @@ name: Legacy multimedia support for iPhoneOS
 on:
   push:
     branches: [dev/kirikiri2-ios]
-    paths: ['ios-kirikiri2/LegacyDX.*','ios-kirikiri2/Controller.mm','ios-kirikiri2/dx*','.github/workflows/ios-kiri2-dx.yml']
+    paths: ['ios-kirikiri2/LegacyDX.*','ios-kirikiri2/Audio.mm','ios-kirikiri2/Controller.mm','ios-kirikiri2/dx*','.github/workflows/ios-kiri2-dx.yml']
 permissions:
   contents: read
 jobs:
