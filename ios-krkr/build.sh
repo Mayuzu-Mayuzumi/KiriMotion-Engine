@@ -6,7 +6,11 @@ out="$RUNNER_TEMP/out"
 export VCPKG_ROOT="$RUNNER_TEMP/registry" GIT_TERMINAL_PROMPT=0
 export VCPKG_DEFAULT_BINARY_CACHE="$HOME/.ios-core/packages" CCACHE_DIR="$HOME/.ios-core/ccache"
 mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$CCACHE_DIR"
-export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+# Use the runner cache if available. Installing it from source also pulls
+# the host LLVM/Rust toolchains, which are not used to compile the iOS SDK.
+if command -v ccache >/dev/null; then
+    export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+fi
 get() {
     git init -q "$1"
     git -C "$1" fetch --no-tags --depth 1 -q "https://github.com/$2.git" "$3"

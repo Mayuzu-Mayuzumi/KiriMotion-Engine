@@ -24,14 +24,14 @@ jobs:
           persist-credentials: false
           sparse-checkout: ios-krkr
       - name: Check device SDK and installed tools
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           brew list --formula -1 > "$RUNNER_TEMP/installed"
           missing=()
-          for f in cmake ninja pkgconf autoconf automake autoconf-archive libtool gettext coreutils bison nasm ccache; do
+          for f in cmake ninja pkgconf autoconf automake autoconf-archive libtool gettext bison nasm; do
             grep -Fxq "$f" "$RUNNER_TEMP/installed" || missing+=("$f")
           done
           if (( ${#missing[@]} )); then brew install "${missing[@]}"; fi
