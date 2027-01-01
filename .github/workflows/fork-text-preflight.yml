@@ -1,0 +1,57 @@
+name: Public fork text compatibility preflight
+on:
+  push:
+    branches: [dev/fork-text-preflight-20270101]
+    paths: ['forks.lock.json', 'scripts/verify_fork_sources.py', 'tests/fork_text_probe.cpp', '.github/workflows/fork-text-preflight.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-text:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify eight public source and license pins
+        run: python3 scripts/verify_fork_sources.py
+      - name: Build independent converter and detector from pinned forks
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fork-text"
+          mkdir -p "$root/ced" "$root/icu" "$root/icu-build"
+          revision() {
+            python3 -c 'import json,sys; print(next(x["revision"] for x in json.load(open("forks.lock.json"))["sources"] if x["name"]==sys.argv[1]))' "$1"
+          }
+          for name in compact_enc_det icu; do
+            dest="$root/ced"
+            if [[ "$name" == icu ]]; then dest="$root/icu"; fi
+            rev="$(revision "$name")"
+            git -C "$dest" init -q
+            git -C "$dest" remote add origin "https://github.com/Mayuzu-Mayuzumi/$name.git"
+            if [[ "$name" == icu ]]; then
+              git -C "$dest" sparse-checkout init --cone
+              git -C "$dest" sparse-checkout set icu4c
+              git -C "$dest" fetch --depth=1 --filter=blob:none origin "$rev"
+            else
+              git -C "$dest" fetch --depth=1 origin "$rev"
+            fi
+            git -C "$dest" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dest" rev-parse HEAD)" = "$rev"
+          done
+          (
+            cd "$root/icu-build"
+            bash "$root/icu/icu4c/source/runConfigureICU" Linux --prefix="$root/install" --enable-static --disable-shared --disable-tests --disable-samples --disable-extras --with-data-packaging=static
+            make -j2
+            make install
+          )
+          ced="$root/ced"
+          export PKG_CONFIG_PATH="$root/install/lib/pkgconfig"
+          pkg-config --modversion icu-uc
+          g++ -std=c++17 -O2 -DWITH_CED -Wno-narrowing -I"$ced" $(pkg-config --cflags icu-uc) \
+            tests/fork_text_probe.cpp "$ced/compact_enc_det/compact_enc_det.cc" \
+            "$ced/compact_enc_det/compact_enc_det_hint_code.cc" "$ced/util/encodings/encodings.cc" \
+            "$ced/util/languages/languages.cc" $(pkg-config --static --libs icu-uc) -pthread -o "$root/fork-text-probe"
+          "$root/fork-text-probe"

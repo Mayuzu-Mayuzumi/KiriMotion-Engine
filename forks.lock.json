@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "owner": "Mayuzu-Mayuzumi",
+  "sources": [
+    {
+      "name": "kirikit",
+      "revision": "cdc53dcf522efa2167fefb6f4a40e2ca41103aeb",
+      "license": "MPL-2.0",
+      "role": "existing backend",
+      "blobs": {
+        "LICENSE": "14e2f777f6c395e7e04ab4aa306bbcc4b0c1120e",
+        "Scripts/krkr2/fetch.sh": "27c139c0560b9b6554a3988c49909e13b9871bd6"
+      }
+    },
+    {
+      "name": "krkrz",
+      "revision": "fd5c4baa6a2ef5978db1bd043634351f48667daf",
+      "license": "KiriKiri notice and third-party notices",
+      "role": "standard bytecode source reference",
+      "blobs": {
+        "LICENSE": "8ac84100943772164e079854f3fe464ca499241d",
+        "tjs2/tjsByteCodeLoader.cpp": "ec245b6b5a7170a2a8a3945f271b35aed73196e5"
+      }
+    },
+    {
+      "name": "krkr2",
+      "revision": "dec49af97e174d31059c3ccd7efc700ba3c6b788",
+      "license": "GPL-2.0 root; mixed historical tree",
+      "role": "historical reader reference only",
+      "blobs": {
+        "LICENSE": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+        "kirikiri2/branches/2.32stable/kirikiri2/src/core/base/TextStream.cpp": "795c04981166995913bc7e012dd58977ec4f6434"
+      }
+    },
+    {
+      "name": "krkrsdl2",
+      "revision": "b0b5e285dc49dc060552218e488cd9c09eea05b4",
+      "license": "MIT root; separate dependencies",
+      "role": "alternative platform host candidate",
+      "blobs": {
+        "LICENSE": "d91d6fcc79793fb016161541b99650ea6fa4ee98",
+        "CMakeLists.txt": "c8bf6725d3c9bc4dbecad0a1d57d3d2886ffcc79"
+      }
+    },
+    {
+      "name": "krkrz_ios",
+      "revision": "44077176426d4a614b3a4544b827f306544271ee",
+      "license": "MIT wrapper; separate core and plugins",
+      "role": "alternative iOS host candidate; requires krkrz_dev",
+      "blobs": {
+        "LICENSE": "2c37fc83853e0ecb7aa09fdb457febee3dc18c82",
+        "README_en.md": "b7f863421539d22696f9f7dce469119faa3dfbcc"
+      }
+    },
+    {
+      "name": "aether",
+      "revision": "ef14f1e437a22257b502a754a112d3751506615e",
+      "license": "GPL-3.0 root; additional terms require review",
+      "role": "reference only; no product linkage",
+      "blobs": {
+        "LICENSE": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "bridge/krkr2_runtime/CMakeLists.txt": "e02aef1bfde33c30a90ed02cc64d3caea6664b56"
+      }
+    },
+    {
+      "name": "icu",
+      "revision": "37111b824325da8a7d0500c7073372d2d65c0334",
+      "license": "Unicode License v3 root; dependency review pending",
+      "role": "isolated strict converter candidate",
+      "blobs": {
+        "LICENSE": "fec99457b941a38283b6b2f6e128470182c73dc0",
+        "icu4c/source/common/unicode/ucnv.h": "7e9500b339a1c55aa5eb9f4419a09d224e199fc2"
+      }
+    },
+    {
+      "name": "compact_enc_det",
+      "revision": "d127078cedef9c6642cbe592dacdd2292b50bb19",
+      "license": "Apache-2.0 root",
+      "role": "isolated advisory detector candidate",
+      "blobs": {
+        "LICENSE": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+        "compact_enc_det/compact_enc_det.h": "01adf456c5dea334c67178fa7a020db162f3cf57"
+      }
+    }
+  ]
+}

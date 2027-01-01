@@ -1,0 +1,5 @@
+# Independent fork text compatibility preflight
+
+This branch pins eight public repositories and verifies selected source and root license blobs. It builds ICU and Compact Encoding Detector independently for synthetic ordinary-text tests on a public Linux runner. Detector results are advisory, not permission or proof of encoding. The converter rejects malformed input; it does not interpret protected, unknown, or game-specific formats. No application, third-party game data, keys, private dependencies, binary distribution, or IPA build is included. Source verification alone does not demonstrate a build, compatibility, or commercial clearance. Alternative engines are not linked together.
+
+The probe covers UTF-8, Windows-31J and UTF-16 and malformed input. It is a candidate evaluation, not an iOS runtime. A separate iOS SDK build, dependency/license audit, and own-title execution tests are required before adoption. Root licenses are evidence only; transitive and file-level obligations must be reviewed.
