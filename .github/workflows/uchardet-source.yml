@@ -1,0 +1,40 @@
+name: uchardet verified release preflight
+on:
+  push:
+    branches: [dev/fork-engine-candidates-20270101]
+    paths:
+      - .github/workflows/uchardet-source.yml
+      - scripts/prepare_uchardet.sh
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify official source, prepare overlay, check pinned patches
+        run: bash scripts/prepare_uchardet.sh "$RUNNER_TEMP/uchardet"
+      - name: Compile the patched release and run tests
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/uchardet"
+          cmake -S "$root/source" -B "$root/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_STATIC=ON -DBUILD_BINARY=ON -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build "$root/build" --parallel 2
+          ctest --test-dir "$root/build" --output-on-failure
+          printf 'plain ASCII text\n' > "$root/ascii.txt"
+          exe=$(find "$root/build" -type f -name uchardet -perm -u+x -print -quit)
+          test -n "$exe"
+          "$exe" "$root/ascii.txt" | grep -Fx ASCII
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uchardet-verified-overlay
+          path: |
+            ${{ runner.temp }}/uchardet/overlay/
+            ${{ runner.temp }}/uchardet/vcpkg-LICENSE.txt
+          if-no-files-found: error
+          retention-days: 7
