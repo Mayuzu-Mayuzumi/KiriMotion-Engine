@@ -9,7 +9,7 @@ permissions:
 jobs:
   core:
     if: github.event.repository.private == false && github.ref == 'refs/heads/dev/ios-krkr-core-0102'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 150
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'

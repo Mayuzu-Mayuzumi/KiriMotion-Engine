@@ -24,7 +24,7 @@ from pathlib import Path
 import json
 p=Path("vcpkg.json")
 m=json.loads(p.read_text())
-skip=set("godot-cpp llama-cpp ggml entis-loquaty-source entis-sdl3-source ymfm tinygltf sdl3 sdl3-ttf sdl3-mixer".split())
+skip=set("godot-cpp llama-cpp ggml entis-loquaty-source entis-sdl3-source ymfm tinygltf sdl3 sdl3-ttf sdl3-mixer sdl2-ttf sdl2-mixer sdl2-image libsndfile libffi avcpp".split())
 for k in ("dependencies","overrides"):
  m[k]=[x for x in m[k] if (x if isinstance(x,str) else x['name']) not in skip]
 p.write_text(json.dumps(m,indent=2))
@@ -35,9 +35,11 @@ for line in ("add_subdirectory(Crypt/hxv4)", "        hxv4_decoder"):
  s=s.replace(line,"")
 p.write_text(s)
 PY
-git clone -q --no-checkout https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+git clone -q --no-checkout --filter=blob:none https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
 git -C "$VCPKG_ROOT" checkout -q --detach 9eec002df1cd109f8f104cd966a763daf9751489
 "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+# Build a single configuration for the iOS target; keep native host tools separate.
+printf '\nset(VCPKG_BUILD_TYPE release)\n' >> vcpkg/triplets/arm64-ios.cmake
 printf '\nadd_subdirectory("${IOS_CORE_DIR}" standalone)\n' >> CMakeLists.txt
 cmake --preset "iOS Release Config" -B "$out" -DIOS_CORE_DIR="$base/ios-krkr" \
   -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
