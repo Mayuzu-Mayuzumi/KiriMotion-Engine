@@ -44,6 +44,17 @@ for line in ("add_subdirectory(Crypt/hxv4)", "        hxv4_decoder"):
  assert s.count(line)==1
  s=s.replace(line,"")
 p.write_text(s)
+# The standard-only target must register only modules in its link set.
+p=p.with_name("pluginAnchors.cpp")
+s=p.read_text()
+anchor="TVPRegisterHxv4ProviderPluginAnchor"
+for line in (f'extern "C" void {anchor}();',
+             "    // Anchor for Hxv4 decoder to ensure it's statically linked",
+             f"    {anchor}();"):
+ if s.count(line+"\n") != 1: raise RuntimeError("Unexpected static plugin registry")
+ s=s.replace(line+"\n","")
+if anchor in s: raise RuntimeError("Unresolved optional plugin reference")
+p.write_text(s)
 PY
 # Confirm the complete API headers are usable by a standalone iOS client.
 mkdir -p "$RUNNER_TEMP/abi"
