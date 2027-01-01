@@ -1,92 +1,151 @@
-name: KiriKit Device Build
+name: Fork engine candidates (public source preflight)
 on:
+  push:
+    branches: [dev/fork-engine-candidates-20270101]
   workflow_dispatch:
     inputs:
-      runner:
-        description: 'Standard free public macOS runner'
+      candidate:
+        description: 'Source check or isolated device build (no app integration)'
         type: choice
-        required: true
-        default: macos-15-intel
+        default: source
         options:
-          - macos-15-intel
-          - macos-26-intel
-          - macos-15
-          - macos-26
+          - source
+          - kirikit
+          - krkrz-ios
 permissions:
   contents: read
-  actions: read
+env:
+  KIRIKIT_REV: cdc53dcf522efa2167fefb6f4a40e2ca41103aeb
+  KIRIKIT_BASE: c1393f79f669cbe801c71af08ff6e8ed8ab5e72d
+  KRKRZ_IOS_REV: 44077176426d4a614b3a4544b827f306544271ee
+  KRKRZ_DEV_REV: 6efe5d1a1fc5a2f23a733b79baaa873fb98377b9
+  AETHER_REV: ef14f1e437a22257b502a754a112d3751506615e
+  VCPKG_REV: e9adee4ffe1961b5fcb1376b7c330f996067612b
 jobs:
-  build:
-    runs-on: ${{ inputs.runner }}
+  source:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/dev/fork-engine-candidates-20270101'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify pinned fork sources and API
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch_ref() {
+            git init -q "$1"
+            git -C "$1" fetch --quiet --depth=1 "https://github.com/$2.git" "$3"
+            git -C "$1" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$3"
+          }
+          fetch_ref kiri Mayuzu-Mayuzumi/KiriKit "$KIRIKIT_REV"
+          fetch_ref baseline Mayuzu-Mayuzumi/KiriKit "$KIRIKIT_BASE"
+          fetch_ref wam Mayuzu-Mayuzumi/krkrz_ios "$KRKRZ_IOS_REV"
+          fetch_ref aether Mayuzu-Mayuzumi/Aether "$AETHER_REV"
+          header=Sources/CKiriKit/include/shiorikrkr.h
+          cmp "baseline/$header" "kiri/$header"
+          grep -F '#define SHIORIKRKR_API_VERSION 4' "kiri/$header"
+          printf '#include "shiorikrkr.h"\nint main(void) { return SHIORIKRKR_API_VERSION != 4; }\n' > probe.c
+          cc -std=c11 -Wall -Wextra -Werror -I"kiri/$(dirname "$header")" probe.c -o probe
+          ./probe
+          test -s wam/CMakeLists.txt
+          test -s wam/Makefile
+          test -s aether/COPYING.iOS
+          grep -F 'official Aether' aether/COPYING.iOS
+          mkdir -p reports
+          printf 'KiriKit %s\nkrkrz_ios %s\nAether %s (reference only)\n' "$KIRIKIT_REV" "$KRKRZ_IOS_REV" "$AETHER_REV" > reports/revisions.txt
+          sha256sum kiri/LICENSE wam/LICENSE aether/LICENSE aether/COPYING.iOS "kiri/$header" > reports/source-hashes.txt
+          echo 'PASS: source pins and KiriKit API header; no playback claim' >> reports/revisions.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fork-source-report
+          path: reports/
+          if-no-files-found: error
+          retention-days: 7
+  kirikit:
+    needs: source
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate == 'kirikit'
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - name: Verify host and iOS toolchain
-        run: |
-          set -euo pipefail
-          uname -m
-          sw_vers
-          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-          cmake --version
-          ninja --version
-          brew --prefix
-      - name: Install current Bison
-        run: |
-          brew install bison
-          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
-      - name: Verify Bison
-        run: |
-          command -v bison
-          bison --version
-          python3 -c 'import subprocess; v=subprocess.check_output(["bison","--version"],text=True).splitlines()[0].split()[-1]; assert tuple(map(int,v.split("."))) >= (3,8,2), v'
-      - name: Fetch pinned engine
-        run: |
-          git clone https://github.com/OWCramer/KiriKit.git engine
-          git -C engine checkout c1393f79f669cbe801c71af08ff6e8ed8ab5e72d
-      - uses: actions/download-artifact@v4
         with:
-          name: ShioriFFmpeg-ios
-          run-id: 49489254910
-          github-token: ${{ github.token }}
-          path: shiori/Vendor/ShioriFFmpeg.xcframework
-      - name: Check FFmpeg
+          repository: Mayuzu-Mayuzumi/KiriKit
+          ref: cdc53dcf522efa2167fefb6f4a40e2ca41103aeb
+          persist-credentials: false
+      - name: Build isolated KiriKit iPhoneOS framework
         run: |
           set -euo pipefail
-          LIB=shiori/Vendor/ShioriFFmpeg.xcframework/ios-arm64/libffmpeg.a
-          test -s "$LIB"
-          lipo "$LIB" -verify_arch arm64
-      - name: Fetch dependencies
-        working-directory: engine
-        run: bash Scripts/krkr2/fetch.sh arm64-ios
-      - name: Check and apply standard compatibility changes
-        run: |
-          set -euo pipefail
-          ROOT=engine/Vendor/krkr2
-          python3 scripts/fix_standard_text_stream.py "$ROOT" --check
-          python3 scripts/add_script_diagnostics.py "$ROOT" --check
-          python3 scripts/fix_standard_text_stream.py "$ROOT"
-          python3 scripts/add_script_diagnostics.py "$ROOT"
-          git -C "$ROOT" diff --check
-      - name: Verify engine source revision
-        run: test "$(git -C engine/Vendor/krkr2 rev-parse HEAD)" = 3ac366c439a142f1712ed3059cb80184cb102dbf
-      - name: Compile device framework
-        working-directory: engine
-        run: |
+          test "$(git rev-parse HEAD)" = "$KIRIKIT_REV"
+          xcodebuild -version
+          for tool in cmake ninja nasm; do command -v "$tool" || brew install "$tool"; done
+          brew install bison
+          export PATH="$(brew --prefix bison)/bin:$PATH"
+          bash Scripts/krkr2/fetch.sh arm64-ios
           bash Scripts/krkr2/build-framework.sh device
-          test -s build/shiorikrkr/frameworks/device/ShioriKrkr.framework/ShioriKrkr
-      - name: Verify device architecture and dependencies
-        run: |
-          set -euo pipefail
-          BIN=engine/build/shiorikrkr/frameworks/device/ShioriKrkr.framework/ShioriKrkr
+          BIN=build/shiorikrkr/frameworks/device/ShioriKrkr.framework/ShioriKrkr
           lipo "$BIN" -verify_arch arm64
-          xcrun vtool -show-build "$BIN"
-          otool -L "$BIN"
-          shasum -a 256 "$BIN"
+          mkdir -p reports
+          xcrun vtool -show-build "$BIN" | tee reports/platform.txt
+          grep -E 'platform[[:space:]]+IOS[[:space:]]*$' reports/platform.txt
+          nm -gU "$BIN" > reports/exports.txt
+          for s in start tick stop frame take_view canvas_size pointer touch wheel key eval capture cursor; do
+            grep -E "[[:space:]]_shiorikrkr_${s}$" reports/exports.txt
+          done
+          otool -L "$BIN" > reports/dependencies.txt
+          shasum -a 256 "$BIN" > reports/binary-sha256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: KiriKit-device-test
-          path: engine/build/shiorikrkr/frameworks/device/ShioriKrkr.framework
-          retention-days: 7
+          name: kirikit-device-report
+          path: reports/
           if-no-files-found: error
+          retention-days: 7
+  krkrz-ios:
+    needs: source
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate == 'krkrz-ios'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Mayuzu-Mayuzumi/krkrz_ios
+          ref: 44077176426d4a614b3a4544b827f306544271ee
+          path: krkrz_ios
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: wamsoft/krkrz_dev
+          ref: 6efe5d1a1fc5a2f23a733b79baaa873fb98377b9
+          path: krkrz_dev
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/vcpkg
+          ref: e9adee4ffe1961b5fcb1376b7c330f996067612b
+          path: vcpkg
+          persist-credentials: false
+      - name: Compile upstream sample without signing or distribution
+        run: |
+          set -euo pipefail
+          test "$(git -C krkrz_ios rev-parse HEAD)" = "$KRKRZ_IOS_REV"
+          test "$(git -C krkrz_dev rev-parse HEAD)" = "$KRKRZ_DEV_REV"
+          test "$(git -C vcpkg rev-parse HEAD)" = "$VCPKG_REV"
+          xcodebuild -version
+          export VCPKG_ROOT="$PWD/vcpkg"
+          "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+          cd krkrz_ios
+          make configure SDK=device CMAKEOPT=-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          xcodebuild -project build/ios/device-arm64/krkrz_ios.xcodeproj -target krkrz -configuration Release -sdk iphoneos -arch arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          APP=build/ios/device-arm64/krkrz/Release-iphoneos/krkrz.app
+          EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          lipo "$APP/$EXEC" -verify_arch arm64
+          mkdir -p ../reports
+          xcrun vtool -show-build "$APP/$EXEC" | tee ../reports/platform.txt
+          grep -E 'platform[[:space:]]+IOS[[:space:]]*$' ../reports/platform.txt
+          shasum -a 256 "$APP/$EXEC" > ../reports/binary-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: krkrz-ios-device-report
+          path: reports/
+          if-no-files-found: error
+          retention-days: 7
