@@ -43,6 +43,11 @@ jobs:
           fetch_ref aether Mayuzu-Mayuzumi/Aether "$AETHER_REV"
           header=Sources/CKiriKit/include/shiorikrkr.h
           cmp "baseline/$header" "kiri/$header"
+          test "$(git -C baseline rev-parse HEAD:Engine)" = "$(git -C kiri rev-parse HEAD:Engine)"
+          test "$(git -C baseline rev-parse HEAD:Scripts/krkr2/patches)" = "$(git -C kiri rev-parse HEAD:Scripts/krkr2/patches)"
+          fetch_ref plugins-old Mikage-Next/krkrsdl3 358b0469bd41ffd2fc8cc08bcaa1e205e817aff9
+          fetch_ref plugins-new OWCramer/krkrsdl3 bcaa9d3efd429446adc0a578a232e2d919a2a4ab
+          test "$(git -C plugins-old rev-parse 'HEAD^{tree}')" = "$(git -C plugins-new rev-parse 'HEAD^{tree}')"
           grep -F '#define SHIORIKRKR_API_VERSION 4' "kiri/$header"
           printf '#include "shiorikrkr.h"\nint main(void) { return SHIORIKRKR_API_VERSION != 4; }\n' > probe.c
           cc -std=c11 -Wall -Wextra -Werror -I"kiri/$(dirname "$header")" probe.c -o probe
@@ -81,6 +86,8 @@ jobs:
           brew install bison
           export PATH="$(brew --prefix bison)/bin:$PATH"
           bash Scripts/krkr2/fetch.sh arm64-ios
+          test "$(git -C Vendor/krkrsdl3 rev-parse HEAD)" = bcaa9d3efd429446adc0a578a232e2d919a2a4ab
+          test "$(git -C Vendor/krkrsdl3 rev-parse 'HEAD^{tree}')" = e84c8e0f83dd16c92060f8e974c6fb0c7a3b6f69
           bash Scripts/krkr2/build-framework.sh device
           BIN=build/shiorikrkr/frameworks/device/ShioriKrkr.framework/ShioriKrkr
           lipo "$BIN" -verify_arch arm64
