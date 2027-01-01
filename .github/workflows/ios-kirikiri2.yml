@@ -2,7 +2,7 @@ name: KiriKiri2 iOS library
 on:
   push:
     branches: [dev/kirikiri2-ios]
-    paths: ['ios-kirikiri2/**', '.github/workflows/ios-kirikiri2.yml']
+    paths: ['ios-kirikiri2/Kiri2.*','ios-kirikiri2/test.cpp','ios-kirikiri2/build.sh','ios-kirikiri2/vm*','ios-kirikiri2/VMHeaders.h','ios-kirikiri2/prepare_vm.py', '.github/workflows/ios-kirikiri2.yml']
 permissions:
   contents: read
 jobs:

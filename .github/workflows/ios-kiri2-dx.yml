@@ -1,0 +1,24 @@
+name: Legacy multimedia support for iPhoneOS
+on:
+  push:
+    branches: [dev/kirikiri2-ios]
+    paths: ['ios-kirikiri2/LegacyDX.*','ios-kirikiri2/Controller.mm','ios-kirikiri2/dx*','.github/workflows/ios-kiri2-dx.yml']
+permissions:
+  contents: read
+jobs:
+  multimedia:
+    if: github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ios-kirikiri2
+      - run: bash ios-kirikiri2/dx.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kiri2DX-iPhoneOS
+          path: ios-kirikiri2/dx-dist
+          if-no-files-found: error
+          retention-days: 14

@@ -15,6 +15,15 @@ for p in root.glob('tjs*'):
   s=s.replace('tjs_char *p;\n\t\tp = wcsstr', 'const tjs_char *p;\n\t\tp = wcsstr')
   s=s.replace('const destLength = s_len * count;', 'const auto destLength = s_len * count;')
  if p.name=='tjsArray.cpp':
+  old='public std::binary_function<const tTJSVariant &, const tTJSVariant &, bool>'
+  assert s.count(old)==7
+  s=s.replace('class tTJSArraySortCompare_NormalAscending :','''struct K2CompareTypes {
+   using first_argument_type = const tTJSVariant &;
+   using second_argument_type = const tTJSVariant &;
+   using result_type = bool;
+};
+class tTJSArraySortCompare_NormalAscending :''',1).replace(old,'public K2CompareTypes')
+  s=s.replace('*result = i - ni->Items.begin();', '*result = static_cast<tjs_int64>(i - ni->Items.begin());')
   s=s.replace('stream>Write(', 'stream.Write(')
  # Keep each callback closure alive until EnumMembers returns.
  s=re.sub(r'((?:dsp->|Owner->)?EnumMembers\(TJS_IGNOREPROP,\s*)&tTJSVariantClosure\((\&\w+, [^\n]+?)\)(, \w+\);)',r'{ tTJSVariantClosure localClosure(\2); \1&localClosure\3 }',s)
