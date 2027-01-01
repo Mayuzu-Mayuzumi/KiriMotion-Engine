@@ -8,12 +8,22 @@ permissions:
 jobs:
   ios-codec:
     if: github.event.repository.private == false && github.ref == 'refs/heads/dev/ios-fork-codec-20270101'
-    runs-on: macos-15
+    # Standard public Intel host; the build script still targets iPhoneOS arm64.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check Intel host and Apple device SDK
+        run: |
+          set -euo pipefail
+          uname -m
+          test "$(uname -m)" = x86_64
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos --find clang++
       - name: Check pinned sources
         run: python3 scripts/verify_forks.py reports
       - name: Build host and arm64 device codec libraries and link probe
