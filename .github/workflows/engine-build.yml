@@ -63,7 +63,7 @@ jobs:
           retention-days: 7
   kirikit:
     needs: source
-    if: github.event_name == 'workflow_dispatch' && inputs.candidate == 'kirikit'
+    if: (github.event_name == 'workflow_dispatch' && inputs.candidate == 'kirikit') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[candidate:kirikit]'))
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -101,7 +101,7 @@ jobs:
           retention-days: 7
   krkrz-ios:
     needs: source
-    if: github.event_name == 'workflow_dispatch' && inputs.candidate == 'krkrz-ios'
+    if: (github.event_name == 'workflow_dispatch' && inputs.candidate == 'krkrz-ios') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[candidate:krkrz-ios]'))
     runs-on: macos-26
     timeout-minutes: 90
     steps:
