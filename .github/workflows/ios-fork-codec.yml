@@ -1,0 +1,30 @@
+name: iPhoneOS fork codec link preflight
+on:
+  push:
+    branches: [dev/ios-fork-codec-20270101]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios-codec:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/dev/ios-fork-codec-20270101'
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check pinned sources
+        run: python3 scripts/verify_forks.py reports
+      - name: Build host and arm64 device codec libraries and link probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/build_ios_fork_codec.sh
+          bash scripts/build_ios_fork_codec.sh "$RUNNER_TEMP/fork-codec"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fork-codec-ios-arm64
+          path: ${{ runner.temp }}/fork-codec/bundle/
+          if-no-files-found: error
+          retention-days: 7
