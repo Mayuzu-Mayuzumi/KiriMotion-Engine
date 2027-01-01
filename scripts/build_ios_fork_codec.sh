@@ -42,11 +42,24 @@ mkdir -p "$out/host" "$out/device" "$out/ced-host" "$out/bundle/lib" "$out/bundl
 )
 (
   cd "$out/device"
+  # pkgdata and the other generators execute on macOS, never on an iPhone.
+  # --with-cross-build selects the host tools; --disable-tools only skips
+  # building target executables. ICU still enables data when cross-compiling.
+  test -x "$out/host/bin/pkgdata"
+  test -s "$out/host/config/icucross.mk"
   flags="-O2 -target arm64-apple-ios17.0 -isysroot $ios_sdk"
   CC="$clang" CXX="$clangxx" CFLAGS="$flags" CXXFLAGS="$flags" LDFLAGS="$flags" \
     "$source/configure" --host=aarch64-apple-darwin --with-cross-build="$out/host" \
       --prefix="$out/device-install" --disable-shared --enable-static --disable-dyload \
-      --disable-tests --disable-samples --disable-extras --with-data-packaging=static
+      --disable-tools --disable-tests --disable-samples --disable-extras --with-data-packaging=static
+  # Fail before compiling if this ICU revision disables target data too,
+  # or unexpectedly still enables device-side command-line tools.
+  if grep -Eq '^[[:space:]]*TOOLS[[:space:]]*=[[:space:]]*tools([[:space:]]|$)' Makefile; then
+    echo "Unexpected ICU target tools enabled" >&2
+    exit 1
+  fi
+  grep -Eq '^[[:space:]]*DATASUBDIR[[:space:]]*=[[:space:]]*data([[:space:]]|$)' Makefile
+  echo "ICU cross build uses host pkgdata; iPhoneOS data remains enabled"
   make -j"$jobs"
   make install
 )
