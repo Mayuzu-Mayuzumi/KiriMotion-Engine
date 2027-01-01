@@ -1,0 +1,61 @@
+name: iPhoneOS open KiriKiri core
+on:
+  push:
+    branches: [dev/ios-krkr-core-0102]
+    paths: ['ios-krkr/**', '.github/workflows/ios-krkr.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/dev/ios-krkr-core-0102'
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      VCPKG_DISABLE_METRICS: '1'
+      VCPKG_MAX_CONCURRENCY: '3'
+      CCACHE_MAXSIZE: 750M
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ios-krkr
+      - name: SDK and host tools
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          missing=()
+          for f in cmake ninja pkgconf autoconf automake autoconf-archive libtool gettext coreutils bison nasm ccache mono; do
+            brew list --versions "$f" >/dev/null || missing+=("$f")
+          done
+          if (( ${#missing[@]} )); then brew install "${missing[@]}"; fi
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix gettext)/bin" >> "$GITHUB_PATH"
+          echo "CACHE_TAG=krkr-ios-$(uname -m)-$(xcrun --sdk iphoneos --show-sdk-version)-v1" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.ios-core
+          key: ${{ env.CACHE_TAG }}-${{ github.run_id }}
+          restore-keys: ${{ env.CACHE_TAG }}-
+      - name: Compile and verify open source engine
+        run: bash ios-krkr/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AetherCore-iOS
+          path: |
+            dist/AetherCore.zip
+            dist/AetherCore.sha256
+          if-no-files-found: error
+          retention-days: 5
+      - name: Show build failure
+        if: failure()
+        run: |
+          test ! -f "$RUNNER_TEMP/out/vcpkg-manifest-install.log" || tail -80 "$RUNNER_TEMP/out/vcpkg-manifest-install.log"
+          find "$RUNNER_TEMP/registry/buildtrees" -name '*err.log' -size +0c -exec tail -n 10 {} \; 2>/dev/null | tail -50 || true
+      - uses: actions/cache/save@v4
+        if: always() && env.CACHE_TAG != ''
+        with:
+          path: ~/.ios-core
+          key: ${{ env.CACHE_TAG }}-${{ github.run_id }}

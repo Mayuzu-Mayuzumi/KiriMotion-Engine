@@ -1,0 +1,68 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+base="$PWD"
+out="$RUNNER_TEMP/out"
+export VCPKG_ROOT="$RUNNER_TEMP/registry" GIT_TERMINAL_PROMPT=0
+export VCPKG_DEFAULT_BINARY_CACHE="$HOME/.ios-core/packages" CCACHE_DIR="$HOME/.ios-core/ccache"
+mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" "$CCACHE_DIR"
+export CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache
+get() {
+    git init -q "$1"
+    git -C "$1" fetch --no-tags --depth 1 -q "https://github.com/$2.git" "$3"
+    git -C "$1" checkout -q --detach FETCH_HEAD
+    test "$(git -C "$1" rev-parse HEAD)" = "$3"
+}
+get "$RUNNER_TEMP/core" Mayuzu-Mayuzumi/aether ef14f1e437a22257b502a754a112d3751506615e
+cd "$RUNNER_TEMP/core"
+test "$(git rev-parse HEAD:packages/AetherKrkr)" = 720ab7729c357bf2b160c99e5d1895c033089660
+test "$(git rev-parse HEAD:packages/AetherUnzip)" = 01feda8db1c4b69c11cf8916ceb267ff2ec8dfd6
+get packages/AetherKrkr AetherKiri/AetherKrkr 720ab7729c357bf2b160c99e5d1895c033089660
+get packages/AetherUnzip AetherKiri/AetherUnzip 01feda8db1c4b69c11cf8916ceb267ff2ec8dfd6
+python3 - <<'PY'
+from pathlib import Path
+import json
+p=Path("vcpkg.json")
+m=json.loads(p.read_text())
+skip=set("godot-cpp llama-cpp ggml entis-loquaty-source entis-sdl3-source ymfm tinygltf sdl3 sdl3-ttf sdl3-mixer".split())
+for k in ("dependencies","overrides"):
+ m[k]=[x for x in m[k] if (x if isinstance(x,str) else x['name']) not in skip]
+p.write_text(json.dumps(m,indent=2))
+p=Path("packages/AetherKrkr/plugins/CMakeLists.txt")
+s=p.read_text()
+for line in ("add_subdirectory(Crypt/hxv4)", "        hxv4_decoder"):
+ assert s.count(line)==1
+ s=s.replace(line,"")
+p.write_text(s)
+PY
+git clone -q --no-checkout https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
+git -C "$VCPKG_ROOT" checkout -q --detach 9eec002df1cd109f8f104cd966a763daf9751489
+"$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+printf '\nadd_subdirectory("${IOS_CORE_DIR}" standalone)\n' >> CMakeLists.txt
+cmake --preset "iOS Release Config" -B "$out" -DIOS_CORE_DIR="$base/ios-krkr" \
+  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+  -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+  -DCMAKE_Swift_COMPILER_TARGET=arm64-apple-ios18.0 -DAETHERKIRI_RUNTIMES_DEFAULT=OFF \
+  -DAETHERKIRI_ENABLE_KRKR2=ON -DAETHERKIRI_ENABLE_INTERNAL=OFF -DAETHERKIRI_BUILD_KRKR_AGENT_HOST=OFF \
+  -DBUILD_NATIVE_HOST=OFF -DBUILD_ENGINE_API=ON -DBUILD_GODOT_EXTENSION=OFF \
+  -DBUILD_GPU_BRIDGE=OFF -DBUILD_TOOLS=OFF -DENABLE_TESTS=OFF
+cmake --build "$out" --target AetherCore --parallel 3
+mkdir -p "$base/dist"
+dst="$base/dist/AetherCore.framework"
+ditto "$out/standalone/AetherCore.framework" "$dst"
+xcrun lipo "$dst/AetherCore" -verify_arch arm64
+xcrun vtool -show-build "$dst/AetherCore" | grep 'platform.*IOS'
+nm -gjU "$dst/AetherCore" > "$out/exports"
+while read -r symbol; do grep -Fx "$symbol" "$out/exports"; done < "$base/ios-krkr/exports.txt"
+mkdir -p "$dst/Licenses" "$base/dist/include"
+cp abi/include/engine_{api,options}.h "$base/dist/include/"
+cp LICENSE COPYING.iOS THIRD_PARTY_LICENSES.md "$dst/Licenses/"
+cp packages/AetherKrkr/LICENSE "$dst/Licenses/AetherKrkr.txt"
+cp packages/AetherUnzip/LICENSE "$dst/Licenses/AetherUnzip.txt"
+for file in "$out/vcpkg_installed/arm64-ios/share/"*/copyright; do
+ [[ -f "$file" ]] && cp "$file" "$dst/Licenses/$(basename "$(dirname "$file")").txt"
+done
+for dir in . packages/AetherKrkr packages/AetherUnzip; do git -C "$dir" rev-parse HEAD; done > "$dst/Licenses/Revisions.txt"
+cd "$base/dist"
+zip -qry AetherCore.zip AetherCore.framework include
+shasum -a 256 AetherCore.zip > AetherCore.sha256
