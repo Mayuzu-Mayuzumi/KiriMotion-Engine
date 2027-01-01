@@ -71,7 +71,27 @@ rm -rf "$root/source"
 mkdir -p "$root/source"
 tar -xJf "$archive" --strip-components=1 -C "$root/source"
 for patch in fix-uwp-build.patch fix-config-error.patch; do
-    git -C "$root/source" apply --check "$root/overlay/uchardet/$patch"
-    git -C "$root/source" apply "$root/overlay/uchardet/$patch"
+    file="$root/overlay/uchardet/$patch"
+    # Normalize the port's CRLF patch files before applying to the LF release.
+    python3 - "$file" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n"))
+PY
+    if git -C "$root/source" apply --check "$file"; then
+        git -C "$root/source" apply "$file"
+    elif git -C "$root/source" apply --reverse --check "$file"; then
+        # Only omit a patch when the exact change already exists in the release.
+        python3 - "$root/overlay/uchardet/portfile.cmake" "$patch" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+p.write_text(p.read_text().replace(" " + sys.argv[2], "", 1))
+PY
+        echo "Already applied in official release: $patch"
+    else
+        echo "Cannot establish equivalence for $patch" >&2
+        if [ "$patch" = fix-config-error.patch ]; then sed -n '1,80p' "$root/source/src/tools/CMakeLists.txt"; fi
+        exit 1
+    fi
 done
 echo "PASS: release SHA256, pinned port tree, SHA512 and original patches"
