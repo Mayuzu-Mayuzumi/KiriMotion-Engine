@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "scope": "public standard source/encoding preflight only; no commercial assets or protection handling",
+  "forks": [
+    {
+      "repository": "Mayuzu-Mayuzumi/krkrz",
+      "revision": "fd5c4baa6a2ef5978db1bd043634351f48667daf",
+      "role": "reference: standard TJS2 and text stream; no binary linkage",
+      "files": {
+        "LICENSE": "8ac84100943772164e079854f3fe464ca499241d",
+        "base/TextStream.cpp": "2931de1a36f5ce0ba057a2e177f3982378c2b815",
+        "tjs2/tjsByteCodeLoader.cpp": "ec245b6b5a7170a2a8a3945f271b35aed73196e5"
+      }
+    },
+    {
+      "repository": "Mayuzu-Mayuzumi/krkr2",
+      "revision": "dec49af97e174d31059c3ccd7efc700ba3c6b788",
+      "role": "reference: legacy standard text; dual license; file-level review required",
+      "files": {
+        "LICENSE": "d159169d1050894d3ea3b98e1c965c4058208fe1",
+        "LICENSE.org.txt": "83106c77f26bd1645ba6bc8941843592574d7f9e",
+        "kirikiri2/branches/2.32stable/kirikiri2/src/core/base/TextStream.cpp": "795c04981166995913bc7e012dd58977ec4f6434"
+      }
+    },
+    {
+      "repository": "Mayuzu-Mayuzumi/icu",
+      "revision": "37111b824325da8a7d0500c7073372d2d65c0334",
+      "role": "independent host build: strict converter; Unicode license V3; no app linkage yet",
+      "files": {
+        "LICENSE": "fec99457b941a38283b6b2f6e128470182c73dc0",
+        "icu4c/source/common/unicode/ucnv.h": "7e9500b339a1c55aa5eb9f4419a09d224e199fc2",
+        "icu4c/source/runConfigureICU": "7f7a4631849f207770a486405617e0e4c22a98cb"
+      }
+    },
+    {
+      "repository": "Mayuzu-Mayuzumi/compact_enc_det",
+      "revision": "d127078cedef9c6642cbe592dacdd2292b50bb19",
+      "role": "independent host build: advisory detector, Apache-2.0; no app linkage yet",
+      "files": {
+        "LICENSE": "d645695673349e3947e8e5ae42332d0ac3164cd7",
+        "CMakeLists.txt": "074df0f12b0140d5f7c2baefb8cb62ef594be4d0",
+        "compact_enc_det/compact_enc_det.h": "01adf456c5dea334c67178fa7a020db162f3cf57"
+      }
+    },
+    {
+      "repository": "Mayuzu-Mayuzumi/krkrsdl2",
+      "revision": "b0b5e285dc49dc060552218e488cd9c09eea05b4",
+      "role": "reference: iOS SDL platform adapter; MIT root, transitive review required",
+      "files": {
+        "LICENSE": "d91d6fcc79793fb016161541b99650ea6fa4ee98",
+        "CMakeLists.txt": "c8bf6725d3c9bc4dbecad0a1d57d3d2886ffcc79"
+      }
+    },
+    {
+      "repository": "Mayuzu-Mayuzumi/aether",
+      "revision": "ef14f1e437a22257b502a754a112d3751506615e",
+      "role": "reference only: GPL-3.0, separate iOS terms; no copied source or linked binary",
+      "files": {
+        "LICENSE": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "bridge/krkr2_runtime/CMakeLists.txt": "e02aef1bfde33c30a90ed02cc64d3caea6664b56"
+      }
+    },
+    {
+      "repository": "Mayuzu-Mayuzumi/kirikit",
+      "revision": "cdc53dcf522efa2167fefb6f4a40e2ca41103aeb",
+      "role": "existing API-4 device framework dependency; MPL-2.0 root",
+      "files": {
+        "LICENSE": "14e2f777f6c395e7e04ab4aa306bbcc4b0c1120e",
+        "Sources/CKiriKit/include/shiorikrkr.h": "c27258e87cb7d4ac4bb9e4c526f60a493ce6983c"
+      }
+    },
+    {
+      "repository": "Mayuzu-Mayuzumi/krkrz_ios",
+      "revision": "44077176426d4a614b3a4544b827f306544271ee",
+      "role": "reference: MIT iOS wrapper; dependent krkrz_dev core not established",
+      "files": {
+        "LICENSE": "2c37fc83853e0ecb7aa09fdb457febee3dc18c82",
+        "README_en.md": "b7f863421539d22696f9f7dce469119faa3dfbcc"
+      }
+    }
+  ]
+}

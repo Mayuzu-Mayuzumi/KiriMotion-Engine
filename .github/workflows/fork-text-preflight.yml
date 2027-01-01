@@ -1,0 +1,66 @@
+name: All-fork standard source and codec preflight
+on:
+  push:
+    branches: [dev/all-fork-text-preflight-20270101]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-codec:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/dev/all-fork-text-preflight-20270101'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify all eight locked source references
+        run: python3 scripts/verify_forks.py reports
+      - name: Fetch exact CED and ICU source trees
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin() {
+            python3 -c 'import json,sys; print(next(x["revision"] for x in json.load(open("forks.lock.json"))["forks"] if x["repository"].split("/")[-1]==sys.argv[1]))' "$1"
+          }
+          mkdir -p deps
+          git init -q deps/ced
+          git -C deps/ced fetch --depth=1 "https://github.com/Mayuzu-Mayuzumi/compact_enc_det.git" "$(pin compact_enc_det)"
+          git -C deps/ced checkout -q --detach FETCH_HEAD
+          test "$(git -C deps/ced rev-parse HEAD)" = "$(pin compact_enc_det)"
+          git init -q deps/icu
+          git -C deps/icu remote add origin https://github.com/Mayuzu-Mayuzumi/icu.git
+          git -C deps/icu sparse-checkout init --cone
+          git -C deps/icu sparse-checkout set icu4c/source
+          git -C deps/icu fetch --depth=1 --filter=blob:none origin "$(pin icu)"
+          git -C deps/icu checkout -q --detach FETCH_HEAD
+          test "$(git -C deps/icu rev-parse HEAD)" = "$(pin icu)"
+      - name: Compile CED and ICU from the pinned forks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/ced build/icu
+          for s in compact_enc_det/compact_enc_det compact_enc_det/compact_enc_det_hint_code util/encodings/encodings util/languages/languages; do
+            c++ -std=c++11 -O2 -Wno-narrowing -Ideps/ced -c "deps/ced/$s.cc" -o "build/ced/$(basename "$s").o"
+          done
+          ar rcs build/ced/libced.a build/ced/*.o
+          root="$PWD"
+          cd build/icu
+          "$root/deps/icu/icu4c/source/configure" --prefix="$root/build/icu-install" --disable-shared --enable-static --disable-tests --disable-samples --disable-extras --with-data-packaging=static
+          make -j2
+          make install
+      - name: Link and run independent strict codec fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PKG_CONFIG_PATH="$PWD/build/icu-install/lib/pkgconfig"
+          c++ -std=c++20 -O2 -Ideps/ced $(pkg-config --cflags icu-uc) tests/fork_text_probe.cpp build/ced/libced.a $(pkg-config --static --libs icu-uc) -pthread -o build/fork-text-probe
+          build/fork-text-probe | tee reports/codec.txt
+          echo "Host source/codec checks only. No iOS link, VM execution, or product playback claim." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: all-fork-source-codec-report
+          path: reports/
+          retention-days: 7
+          if-no-files-found: ignore
