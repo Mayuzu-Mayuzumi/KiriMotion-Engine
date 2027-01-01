@@ -13,6 +13,12 @@ get() {
     git -C "$1" checkout -q --detach FETCH_HEAD
     test "$(git -C "$1" rev-parse HEAD)" = "$3"
 }
+case "${1:-all}" in
+    configure|build) cd "$RUNNER_TEMP/core" ;;
+    prepare|all) ;;
+    *) exit 2 ;;
+esac
+if [[ "${1:-all}" == prepare || "${1:-all}" == all ]]; then
 get "$RUNNER_TEMP/core" Mayuzu-Mayuzumi/aether ef14f1e437a22257b502a754a112d3751506615e
 cd "$RUNNER_TEMP/core"
 test "$(git rev-parse HEAD:packages/AetherKrkr)" = 720ab7729c357bf2b160c99e5d1895c033089660
@@ -35,12 +41,21 @@ for line in ("add_subdirectory(Crypt/hxv4)", "        hxv4_decoder"):
  s=s.replace(line,"")
 p.write_text(s)
 PY
+# Confirm the complete API headers are usable by a standalone iOS client.
+mkdir -p "$RUNNER_TEMP/abi"
+cp abi/include/engine_{api,options}.h "$RUNNER_TEMP/abi/"
+( cd "$RUNNER_TEMP/abi"
+  printf '#include "engine_api.h"\n#include "engine_options.h"\nstatic_assert(ENGINE_API_VERSION == 0x01060000u);\n' |
+      xcrun --sdk iphoneos clang++ -target arm64-apple-ios18.0 -x c++ -std=c++17 -fsyntax-only -
+)
 git clone -q --no-checkout --filter=blob:none https://github.com/microsoft/vcpkg.git "$VCPKG_ROOT"
 git -C "$VCPKG_ROOT" checkout -q --detach 9eec002df1cd109f8f104cd966a763daf9751489
 "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
 # Build a single configuration for the iOS target; keep native host tools separate.
 printf '\nset(VCPKG_BUILD_TYPE release)\n' >> vcpkg/triplets/arm64-ios.cmake
 printf '\nadd_subdirectory("${IOS_CORE_DIR}" standalone)\n' >> CMakeLists.txt
+fi
+if [[ "${1:-all}" == configure || "${1:-all}" == all ]]; then
 cmake --preset "iOS Release Config" -B "$out" -DIOS_CORE_DIR="$base/ios-krkr" \
   -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
   -DCMAKE_OSX_SYSROOT=iphoneos -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
@@ -48,12 +63,16 @@ cmake --preset "iOS Release Config" -B "$out" -DIOS_CORE_DIR="$base/ios-krkr" \
   -DAETHERKIRI_ENABLE_KRKR2=ON -DAETHERKIRI_ENABLE_INTERNAL=OFF -DAETHERKIRI_BUILD_KRKR_AGENT_HOST=OFF \
   -DBUILD_NATIVE_HOST=OFF -DBUILD_ENGINE_API=ON -DBUILD_GODOT_EXTENSION=OFF \
   -DBUILD_GPU_BRIDGE=OFF -DBUILD_TOOLS=OFF -DENABLE_TESTS=OFF
+fi
+if [[ "${1:-all}" != build && "${1:-all}" != all ]]; then exit 0; fi
 cmake --build "$out" --target AetherCore --parallel 3
 mkdir -p "$base/dist"
 dst="$base/dist/AetherCore.framework"
 ditto "$out/standalone/AetherCore.framework" "$dst"
 xcrun lipo "$dst/AetherCore" -verify_arch arm64
 xcrun vtool -show-build "$dst/AetherCore" | grep 'platform.*IOS'
+xcrun otool -D "$dst/AetherCore" | grep -Fx '@rpath/AetherCore.framework/AetherCore'
+xcrun otool -L "$dst/AetherCore" | awk 'NR>1 && $1 !~ /^\/System\/Library\// && $1 !~ /^\/usr\/lib\// && $1!="@rpath/AetherCore.framework/AetherCore" {print; bad=1} END {exit bad+0}'
 nm -gjU "$dst/AetherCore" > "$out/exports"
 while read -r symbol; do grep -Fx "$symbol" "$out/exports"; done < "$base/ios-krkr/exports.txt"
 mkdir -p "$dst/Licenses" "$base/dist/include"

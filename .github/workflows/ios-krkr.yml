@@ -13,6 +13,8 @@ jobs:
     timeout-minutes: 150
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
       VCPKG_DISABLE_METRICS: '1'
       VCPKG_MAX_CONCURRENCY: '3'
       CCACHE_MAXSIZE: 750M
@@ -21,14 +23,16 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: ios-krkr
-      - name: SDK and host tools
+      - name: Check device SDK and installed tools
+        timeout-minutes: 8
         run: |
           set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          brew list --formula -1 > "$RUNNER_TEMP/installed"
           missing=()
-          for f in cmake ninja pkgconf autoconf automake autoconf-archive libtool gettext coreutils bison nasm ccache mono; do
-            brew list --versions "$f" >/dev/null || missing+=("$f")
+          for f in cmake ninja pkgconf autoconf automake autoconf-archive libtool gettext coreutils bison nasm ccache; do
+            grep -Fxq "$f" "$RUNNER_TEMP/installed" || missing+=("$f")
           done
           if (( ${#missing[@]} )); then brew install "${missing[@]}"; fi
           echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
@@ -39,8 +43,12 @@ jobs:
           path: ~/.ios-core
           key: ${{ env.CACHE_TAG }}-${{ github.run_id }}
           restore-keys: ${{ env.CACHE_TAG }}-
-      - name: Compile and verify open source engine
-        run: bash ios-krkr/build.sh
+      - name: Prepare pinned sources and compile the iOS API headers
+        run: bash ios-krkr/build.sh prepare
+      - name: Build iOS dependencies and configure the framework
+        run: bash ios-krkr/build.sh configure
+      - name: Compile the iOS runtime and check install name, dependencies and exports
+        run: bash ios-krkr/build.sh build
       - uses: actions/upload-artifact@v4
         with:
           name: AetherCore-iOS
